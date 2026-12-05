@@ -11,3 +11,25 @@
 ## References
 - Project Plan: [PROJECT_PLAN.md](./PROJECT_PLAN.md)
 - [x] Fix `sentiment_analysis.py` and create tests for sentiment analysis.
+
+## Completed Beyond Phase 1 (feature/p0-p1-foundation, 2026-12-05)
+- [x] P0: Remove debris (`test_commit.txt`, `sync_repo.sh`, `simple_test.py`, `test_order.py`) — `ae394e0`
+- [x] P1: Config layer (exchange registry, risk limits, allowlist, dry-run default) — `cfda4bf`
+- [x] P1: Order executor dry-run-by-default (paper fills; live requires explicit opt-in) — `6c4a24a`
+- [x] P1: SQLAlchemy persistence (trades + ticker snapshots, SQLite default) — `3d22ce8`
+- [x] P1: Real sentiment MVP — CoinGecko momentum proxy, no fake X/Telegram claims — `e18d801`
+- [x] P1: Test suite — 98 offline tests, network tests skip gracefully — `3b7a3ef` + later commits
+- [x] P2: Risk manager (position sizing, SL/TP, drawdown guard) — `c560790`
+- [x] P2: Backtest harness (SMA crossover, next-bar fills, intrabar SL/TP, dry-run only) — `c560790`
+- [x] P2: Telegram alerting (stdlib Bot API; log-only degradation when unconfigured) — `4cf0653`
+- [x] P3: Hot-token scanner (Binance 24h movers + CoinGecko trending) — `9399ea2`
+- [x] P3: Terminal dashboard (trades, stats, live allowlist prices) — `9399ea2`
+- [x] P3: Rug-check MVP (DexScreener heuristics; triage input, not a guarantee) — `9399ea2`
+
+### Still open
+- [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — BLOCKED pending explicit
+      user consent (protected agent-instruction file).
+- [ ] Live trading: forbidden until risk module + backtest report reviewed and humans
+      (Maloneam / Hristo Botev) approve (AGENTS.md §8).
+- [ ] True X/Telegram sentiment feeds (Phase 2, needs API access decisions).
+- [ ] WebSocket streaming (currently REST polling).
