@@ -2,7 +2,8 @@
 import pandas as pd
 import pytest
 
-from backtest import add_rsi_signals, add_signals, build_signals, run_backtest
+from backtest import (add_macd_signals, add_rsi_signals, add_signals,
+                      build_signals, run_backtest)
 from risk import RiskManager
 
 LIMITS = {
@@ -145,11 +146,45 @@ def test_rsi_flat_on_overbought_cooling():
     assert (out['signal'] == 0.0).any()       # flat when RSI crosses below 70
 
 
+# --- MACD strategy ---
+
+def test_macd_warmup_is_nan():
+    df = _df([100.0 + i for i in range(60)])
+    out = add_macd_signals(df, fast=12, slow=26, signal=9)
+    # Slow EMA needs 26 bars; the signal EMA needs 9 MACD values on top ->
+    # first valid signal line at index 33 (25 + 9 - 1).
+    assert out['macd_signal'].iloc[:33].isna().all()
+    assert pd.notna(out['macd_signal'].iloc[33])
+
+
+def test_macd_flat_market_has_no_signals():
+    # Constant price: MACD == signal line == 0 once defined -> no crosses.
+    out = add_macd_signals(_df([100.0] * 60))
+    assert out['signal'].isna().all()
+
+
+def test_macd_buy_on_cross_up_and_flat_on_cross_down():
+    # Rally then sell-off: MACD crosses above then below its signal line.
+    prices = [float(p) for p in list(range(100, 140)) + list(range(139, 99, -1))]
+    out = add_macd_signals(_df(prices))
+    assert (out['signal'] == 1.0).any()
+    assert (out['signal'] == 0.0).any()
+
+
+def test_macd_buy_on_decline_recovery():
+    decline = [100.0 - i for i in range(30)]           # 100 -> 71
+    recovery = [70.0 + 0.8 * i for i in range(1, 31)]  # grind back up
+    out = add_macd_signals(_df(decline + recovery))
+    assert (out['signal'] == 1.0).any()                # momentum turns up
+
+
 def test_build_signals_dispatch():
     df = _df([100.0 + i for i in range(40)])
     assert 'rsi' in build_signals(df, strategy='rsi').columns
     assert 'sma_fast' in build_signals(df, strategy='sma').columns
+    assert 'macd_hist' in build_signals(df, strategy='macd').columns
     # Strategy-specific params must not leak into the other builder.
     build_signals(df, strategy='rsi', fast=9, slow=21)
+    build_signals(df, strategy='macd', period=14)
     with pytest.raises(ValueError):
         build_signals(df, strategy='bollinger')

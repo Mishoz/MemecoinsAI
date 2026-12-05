@@ -2,10 +2,11 @@
 """
 Backtest Harness (P2 backlog item).
 
-Momentum strategy (SMA fast/slow crossover) over public OHLCV data via ccxt,
-simulated as dry-run fills with RiskManager sizing. NO real orders are ever
-placed. Signals fire on bar close; fills happen at the NEXT bar's open
-(no lookahead). Intrabar stop-loss/take-profit use bar low/high.
+Momentum strategies (SMA fast/slow crossover, RSI oversold/overbought, MACD
+signal-line cross) over public OHLCV data via ccxt, simulated as dry-run
+fills with RiskManager sizing. NO real orders are ever placed. Signals fire
+on bar close; fills happen at the NEXT bar's open (no lookahead). Intrabar
+stop-loss/take-profit use bar low/high.
 
 Usage:
     python backtest.py --exchange binance --symbol DOGE/USDT --days 30
@@ -141,6 +142,45 @@ def add_rsi_signals(df: pd.DataFrame, period: int = 14,
     return out
 
 
+def add_macd_signals(df: pd.DataFrame, fast: int = 12, slow: int = 26,
+                     signal: int = 9) -> pd.DataFrame:
+    """
+    Add MACD (EMA fast/slow + signal EMA) columns and a position signal column.
+
+    signal: +1 when the MACD line crosses above its signal line (momentum
+            turns up), 0 when it crosses below (momentum fades),
+            NaN until the signal EMA is defined (warmup).
+
+    Args:
+        df: OHLCV dataframe
+        fast: fast EMA span (default 12)
+        slow: slow EMA span (default 26)
+        signal: signal-line EMA span of the MACD line (default 9)
+
+    Returns:
+        Copy of df with macd, macd_signal, macd_hist, signal columns
+    """
+    out = df.copy()
+    ema_fast = out['close'].ewm(span=fast, min_periods=fast).mean()
+    ema_slow = out['close'].ewm(span=slow, min_periods=slow).mean()
+    macd = ema_fast - ema_slow
+    sig_line = macd.ewm(span=signal, min_periods=signal).mean()
+    out['macd'] = macd
+    out['macd_signal'] = sig_line
+    out['macd_hist'] = macd - sig_line
+    above = macd > sig_line
+    # Only flag crosses once the signal line is actually defined (no warmup
+    # artifacts from shift fill values).
+    valid = sig_line.notna()
+    crossed_up = above & ~above.shift(1, fill_value=False) & valid
+    crossed_down = ~above & above.shift(1, fill_value=True) & valid
+    signal_col = pd.Series(float('nan'), index=out.index)
+    signal_col[crossed_up] = 1.0
+    signal_col[crossed_down] = 0.0
+    out['signal'] = signal_col
+    return out
+
+
 def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataFrame:
     """Dispatch to the signal builder for the named strategy, passing only
     the parameters that strategy accepts."""
@@ -148,6 +188,10 @@ def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataF
         allowed = {'period', 'lower', 'upper'}
         return add_rsi_signals(df, **{k: v for k, v in params.items()
                                       if k in allowed})
+    if strategy == 'macd':
+        allowed = {'fast', 'slow', 'signal'}
+        return add_macd_signals(df, **{k: v for k, v in params.items()
+                                       if k in allowed})
     if strategy == 'sma':
         allowed = {'fast', 'slow'}
         return add_signals(df, **{k: v for k, v in params.items()
@@ -159,7 +203,8 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                  starting_equity: float = 1000.0,
                  fee_pct: float = DEFAULT_FEE_PCT) -> Dict:
     """
-    Simulate the SMA-crossover strategy over an OHLCV dataframe.
+    Simulate a signal-driven strategy over an OHLCV dataframe (see
+    add_signals / add_rsi_signals / add_macd_signals for signal sources).
 
     Rules:
     - signal +1 on bar close -> buy at NEXT bar open, sized by RiskManager.
@@ -275,8 +320,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         '# Backtest Report (dry-run simulation)',
         '',
         f'Generated: {date.today().isoformat()} | strategies: SMA {fast}/{slow} '
-        f'crossover + RSI 14 (30/70) | data: {exchange} 1h OHLCV (public) | '
-        f'fees: {DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
+        f'crossover, RSI 14 (30/70), MACD 12/26/9 | data: {exchange} 1h OHLCV '
+        f'(public) | fees: {DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
         '',
         'NO real orders are placed. This is a simulation for review only — '
         'live trading additionally requires human approval (AGENTS.md §8).',
@@ -287,6 +332,7 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
     strategies = [
         ('SMA', dict(strategy='sma', fast=fast, slow=slow)),
         ('RSI', dict(strategy='rsi')),
+        ('MACD', dict(strategy='macd')),
     ]
     for symbol in symbols:
         for days in days_list:
@@ -309,7 +355,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         '',
         '## Notes',
         '- SMA: buy on fast/slow cross-up, flat on cross-down. RSI 14: buy on '
-        'recovery above 30, flat on cooling below 70.',
+        'recovery above 30, flat on cooling below 70. MACD 12/26/9: buy when '
+        'the MACD line crosses above its signal line, flat when it crosses below.',
         '- Fills at next bar open (no lookahead); intrabar SL/TP use bar '
         'low/high with stop-loss checked first (conservative).',
         '- Position sizing: RiskManager max_position_pct of current equity; '
@@ -331,7 +378,7 @@ def main():
     parser.add_argument('--days', type=int, default=30)
     parser.add_argument('--fast', type=int, default=9)
     parser.add_argument('--slow', type=int, default=21)
-    parser.add_argument('--strategy', choices=['sma', 'rsi'], default='sma',
+    parser.add_argument('--strategy', choices=['sma', 'rsi', 'macd'], default='sma',
                         help='signal strategy (default: sma)')
     parser.add_argument('--equity', type=float, default=1000.0)
     parser.add_argument('--save', action='store_true',

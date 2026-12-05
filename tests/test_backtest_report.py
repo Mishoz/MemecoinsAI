@@ -33,6 +33,7 @@ def test_build_report_file_writes_matrix(tmp_path, monkeypatch):
     assert calls == [('AAA/USDT', 7), ('BBB/USDT', 7)]
     assert text.count('| SMA |') == 2
     assert text.count('| RSI |') == 2
+    assert text.count('| MACD |') == 2
     assert 'NO real orders are placed' in text
     assert 'dry-run simulation' in text
 
@@ -44,4 +45,4 @@ def test_build_report_file_handles_missing_data(tmp_path, monkeypatch):
     path = backtest.build_report_file(str(out), symbols=('ZZZ/USDT',),
                                       days_list=(1,))
     text = open(path, encoding='utf-8').read()
-    assert text.count('no data') == 2  # one row per strategy
+    assert text.count('no data') == 3  # one row per strategy
