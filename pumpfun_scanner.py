@@ -76,6 +76,7 @@ DEFAULT_RPC = "https://solana-rpc.publicnode.com"
 # (verified live 2026-12-05; ~1-5 s end-to-end latency).
 PORTAL_WS_URL = "wss://pumpportal.fun/api/data"
 SEEN_FILE = Path("data/pumpfun_seen.json")
+HOT_FILE = Path("data/hot_launches.log")
 SEEN_CAP = 5000
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -484,13 +485,28 @@ def format_launch(l: Launch) -> str:
 
 
 def emit_launch(launch: Launch, seen: set, args) -> None:
-    """Print/JSON/Telegram one scored launch; persist dedupe state."""
+    """Print/JSON/Telegram one scored launch; persist dedupe state.
+
+    ``--min-score`` gates the "worth watching" channel: launches scoring at
+    or above it are appended to HOT_FILE and (with --alert) pushed to
+    Telegram; everything else still prints to the firehose log but is not
+    treated as a candidate.
+    """
     line = format_launch(launch)
     if args.json:
         print(json.dumps(launch.__dict__), flush=True)
     else:
         print(line, flush=True)
-    if args.alert:
+    min_score = float(getattr(args, "min_score", 0.0) or 0.0)
+    hot = min_score > 0 and launch.score >= min_score
+    if hot:
+        try:
+            HOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with HOT_FILE.open("a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + line + "\n")
+        except OSError as e:  # noqa: PERF203
+            logger.warning("hot-launch record failed: %s", e)
+    if args.alert and hot:
         try:
             from alerts import TelegramAlerter
             TelegramAlerter().send(line)
@@ -657,6 +673,10 @@ def main(argv=None) -> int:
                    help="skip DexScreener/mint-authority enrichment")
     p.add_argument("--alert", action="store_true",
                    help="send qualifying launches to Telegram (alerts.py config)")
+    p.add_argument("--min-score", type=float, default=0.0,
+                   help="only record/alert launches scoring >= this (0 = every "
+                        "launch); 70 = real buy pressure + volume + renounced "
+                        "authorities — the 'worth watching' bar")
     p.add_argument("--json", action="store_true", help="JSON output lines")
     p.add_argument("--duration", type=float, default=0.0,
                    help="run for N seconds then exit (default 0 = run forever)")

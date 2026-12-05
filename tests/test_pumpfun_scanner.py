@@ -245,3 +245,29 @@ def test_format_launch_shows_portal_fields():
     line = format_launch(l)
     assert "mcap=33.8SOL" in line
     assert "dev=1.07SOL" in line
+
+def test_emit_launch_min_score_gate(tmp_path, monkeypatch):
+    """--min-score gates the hot-candidates file: only worthy launches land."""
+    from types import SimpleNamespace
+
+    import pumpfun_scanner as ps
+
+    hot = tmp_path / "hot.log"
+    monkeypatch.setattr(ps, "HOT_FILE", hot)
+    monkeypatch.setattr(ps, "SEEN_FILE", tmp_path / "seen.json")
+    args = SimpleNamespace(json=False, alert=False, min_score=70.0)
+    seen: set = set()
+
+    high = _launch(buys=10, sells=2, volume_usd=1000, liquidity_usd=5000,
+                   mint_authority_renounced=True, freeze_authority_renounced=True,
+                   age_min=1)
+    high.score = score_launch(high)
+    assert high.score >= 70.0
+    ps.emit_launch(high, seen, args)
+    assert hot.exists() and "TST" in hot.read_text()
+
+    low = _launch(age_min=60)
+    low.score = score_launch(low)
+    assert low.score < 70.0
+    ps.emit_launch(low, seen, args)
+    assert hot.read_text().count("TST") == 1  # low-score launch NOT recorded
