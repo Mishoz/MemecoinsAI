@@ -48,6 +48,41 @@ def test_collect_social_data_network_failure_returns_zeros(monkeypatch):
     assert data['DOGE/USDT']['social_proxy_score'] == 0.0
 
 
+def test_collect_social_data_includes_7d_momentum(monkeypatch):
+    """The proxy score blends 24h change with sustained 7d momentum."""
+    monkeypatch.setattr(helpers, 'resolve_coingecko_id', lambda token: 'dogecoin')
+
+    def fake_get(url):
+        assert 'price_change_percentage=24h,7d' in url
+        return [{'id': 'dogecoin', 'price_change_percentage_24h': 10.0,
+                 'price_change_percentage_7d_in_currency': 40.0,
+                 'total_volume': 0.0}]
+
+    monkeypatch.setattr(helpers, '_http_get_json', fake_get)
+    sig = collect_social_data(['DOGE/USDT'])['DOGE/USDT']
+    assert sig['price_change_7d_pct'] == 40.0
+    # 10 (24h) + 40 * 0.25 = 10 (7d) + 0 (no volume) -> 20.0
+    assert sig['social_proxy_score'] == 20.0
+
+
+def test_collect_social_data_weekly_contribution_is_capped(monkeypatch):
+    monkeypatch.setattr(helpers, 'resolve_coingecko_id', lambda token: 'x')
+    monkeypatch.setattr(helpers, '_http_get_json', lambda url: [
+        {'id': 'x', 'price_change_percentage_24h': 0.0,
+         'price_change_percentage_7d_in_currency': 500.0,
+         'total_volume': 0.0}])
+    sig = collect_social_data(['AAA/USDT'])['AAA/USDT']
+    # 0 (24h) + min(500 * 0.25, 20) -> capped at 20.0
+    assert sig['social_proxy_score'] == 20.0
+
+
+def test_collect_social_data_zeroed_when_unresolved(monkeypatch):
+    monkeypatch.setattr(helpers, 'resolve_coingecko_id', lambda token: None)
+    sig = collect_social_data(['NOPE/USDT'])['NOPE/USDT']
+    assert sig == {'price_change_24h_pct': 0.0, 'price_change_7d_pct': 0.0,
+                   'volume_24h_usd': 0.0, 'social_proxy_score': 0.0}
+
+
 def test_resolve_base_symbol():
     assert helpers._base_symbol('DOGE/USDT') == 'DOGE'
     assert helpers._base_symbol('doge') == 'DOGE'

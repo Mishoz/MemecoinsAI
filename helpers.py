@@ -110,8 +110,8 @@ def collect_social_data(tokens: List[str]) -> Dict[str, Dict[str, float]]:
                  'social_proxy_score': float}}
     """
     signals: Dict[str, Dict[str, float]] = {
-        token: {'price_change_24h_pct': 0.0, 'volume_24h_usd': 0.0,
-                'social_proxy_score': 0.0}
+        token: {'price_change_24h_pct': 0.0, 'price_change_7d_pct': 0.0,
+                'volume_24h_usd': 0.0, 'social_proxy_score': 0.0}
         for token in tokens
     }
 
@@ -128,7 +128,7 @@ def collect_social_data(tokens: List[str]) -> Dict[str, Dict[str, float]]:
 
         ids_param = ','.join(id_to_token.keys())
         url = (f'{COINGECKO_BASE}/coins/markets?vs_currency=usd&ids={ids_param}'
-               f'&price_change_percentage=24h')
+               f'&price_change_percentage=24h,7d')
         payload = _http_get_json(url)
     except Exception as e:
         # Design rule (AGENTS.md §5): never crash the pipeline on data errors.
@@ -143,14 +143,21 @@ def collect_social_data(tokens: List[str]) -> Dict[str, Dict[str, float]]:
         if token is None:
             continue
         change = float(coin.get('price_change_percentage_24h') or 0.0)
+        # CoinGecko names the 7d field '<window>_in_currency' for vs_currency.
+        change_7d = float(coin.get('price_change_percentage_7d_in_currency') or 0.0)
         volume = float(coin.get('total_volume') or 0.0)
-        # Proxy score: 24h price change dominates; heavy volume adds up to
-        # 2 extra points (log-scaled). Range stays inside [-50, 52].
+        # Proxy score: 24h change dominates; the 7d window adds sustained
+        # momentum (weight 0.25, capped +/-20) to separate durable trends
+        # from one-day pumps; heavy volume adds up to 2 extra points
+        # (log-scaled). Range stays inside [-70, 72].
+        weekly = max(min(change_7d * 0.25, 20.0), -20.0)
         volume_boost = min(math.log10(volume) / 10.0, 2.0) if volume > 0 else 0.0
         signals[token] = {
             'price_change_24h_pct': round(change, 4),
+            'price_change_7d_pct': round(change_7d, 4),
             'volume_24h_usd': volume,
-            'social_proxy_score': round(max(min(change, 50.0), -50.0) + volume_boost, 4),
+            'social_proxy_score': round(
+                max(min(change, 50.0), -50.0) + weekly + volume_boost, 4),
         }
         logger.info(f"Collected signals for {token}: {signals[token]}")
 
