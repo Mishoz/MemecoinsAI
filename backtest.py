@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""
+Backtest Harness (P2 backlog item).
+
+Momentum strategy (SMA fast/slow crossover) over public OHLCV data via ccxt,
+simulated as dry-run fills with RiskManager sizing. NO real orders are ever
+placed. Signals fire on bar close; fills happen at the NEXT bar's open
+(no lookahead). Intrabar stop-loss/take-profit use bar low/high.
+
+Usage:
+    python backtest.py --exchange binance --symbol DOGE/USDT --days 30
+    python backtest.py --symbol BTC/USDT --days 60 --fast 9 --slow 21 --save
+"""
+import argparse
+import logging
+from typing import Dict, List, Optional
+
+import pandas as pd
+
+import config
+from config import build_exchange
+from risk import RiskManager
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+TIMEFRAME = '1h'
+DEFAULT_FEE_PCT = 0.001  # taker fee approximation
+
+
+def fetch_ohlcv(exchange_name: str, symbol: str, days: int = 30,
+                timeframe: str = TIMEFRAME) -> Optional[pd.DataFrame]:
+    """
+    Fetch historical OHLCV candles from a public endpoint (no keys).
+
+    Args:
+        exchange_name: registry key ('binance' or 'mexc')
+        symbol: trading pair (e.g., 'DOGE/USDT')
+        days: how far back to fetch
+        timeframe: candle size (default '1h')
+
+    Returns:
+        DataFrame with columns ts/open/high/low/close/volume, or None on error
+    """
+    exchange = build_exchange(exchange_name)
+    if exchange is None:
+        return None
+    try:
+        since = exchange.milliseconds() - days * 86_400_000
+        all_rows: List = []
+        while True:
+            rows = exchange.fetch_ohlcv(symbol, timeframe, since=since, limit=1000)
+            if not rows:
+                break
+            all_rows.extend(rows)
+            since = rows[-1][0] + 1
+            if len(rows) < 1000:
+                break
+        df = pd.DataFrame(all_rows,
+                          columns=['ts', 'open', 'high', 'low', 'close', 'volume'])
+        df['ts'] = pd.to_datetime(df['ts'], unit='ms')
+        logger.info(f"Fetched {len(df)} {timeframe} candles for {symbol} "
+                    f"from {exchange_name}")
+        return df
+    except Exception as e:
+        logger.error(f"Error fetching OHLCV for {symbol} from {exchange_name}: {e}")
+        return None
+    finally:
+        exchange.close()
+
+
+def add_signals(df: pd.DataFrame, fast: int = 9, slow: int = 21) -> pd.DataFrame:
+    """
+    Add SMA columns and a position signal column.
+
+    signal: +1 when fast SMA crosses above slow (go long),
+             0 when fast crosses below slow (go flat),
+            NaN while SMAs are warming up.
+
+    Args:
+        df: OHLCV dataframe
+        fast: fast SMA window
+        slow: slow SMA window
+
+    Returns:
+        Copy of df with sma_fast, sma_slow, signal columns
+    """
+    out = df.copy()
+    out['sma_fast'] = out['close'].rolling(fast).mean()
+    out['sma_slow'] = out['close'].rolling(slow).mean()
+    above = out['sma_fast'] > out['sma_slow']
+    # Only flag crosses once the slow SMA is actually defined (no warmup
+    # artifacts from shift fill values).
+    valid = out['sma_slow'].notna()
+    crossed_up = above & ~above.shift(1, fill_value=False) & valid
+    crossed_down = ~above & above.shift(1, fill_value=True) & valid
+    signal = pd.Series(float('nan'), index=out.index)
+    signal[crossed_up] = 1.0
+    signal[crossed_down] = 0.0
+    out['signal'] = signal
+    return out
+
+
+def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
+                 starting_equity: float = 1000.0,
+                 fee_pct: float = DEFAULT_FEE_PCT) -> Dict:
+    """
+    Simulate the SMA-crossover strategy over an OHLCV dataframe.
+
+    Rules:
+    - signal +1 on bar close -> buy at NEXT bar open, sized by RiskManager.
+    - signal 0 on bar close  -> sell at NEXT bar open.
+    - intrabar: bar low <= stop-loss OR bar high >= take-profit exits first
+      (stop-loss checked before take-profit on the same bar — conservative).
+    - fees applied to both legs.
+
+    Args:
+        df: dataframe with signal column (see add_signals)
+        risk: RiskManager instance (default: config limits)
+        starting_equity: initial quote-currency equity
+        fee_pct: fee fraction per leg (e.g. 0.001 = 0.1%)
+
+    Returns:
+        dict: equity_curve, trades, and metrics (final_equity,
+        total_return_pct, max_drawdown_pct, n_trades, n_wins, drawdown_breached)
+    """
+    if risk is None:
+        risk = RiskManager()
+    equity = starting_equity
+    equity_curve: List[float] = [equity]
+    trades: List[Dict] = []
+    position: Optional[Dict] = None  # {'amount', 'entry'}
+
+    rows = df.to_dict('records')
+    for i in range(len(rows) - 1):  # last bar has no next bar to fill on
+        bar = rows[i]
+        nxt = rows[i + 1]
+
+        # 1) Intrabar risk checks on an open position (conservative ordering).
+        #    Stops/targets are based on the RAW entry price; fees are applied
+        #    to the PnL legs, not to the risk levels.
+        if position is not None:
+            exit_reason = risk.check_exit(position['entry'], bar['close'],
+                                          bar_low=bar['low'], bar_high=bar['high'])
+            if exit_reason:
+                exit_price = (risk.stop_loss_price(position['entry'])
+                              if exit_reason == 'stop_loss'
+                              else risk.take_profit_price(position['entry']))
+                proceeds = position['amount'] * exit_price * (1 - fee_pct)
+                pnl = proceeds - position['amount'] * position['entry'] * (1 + fee_pct)
+                equity += proceeds
+                trades.append({
+                    'exit_bar': str(bar['ts']), 'reason': exit_reason,
+                    'entry': position['entry'], 'exit': exit_price,
+                    'amount': position['amount'], 'pnl': pnl,
+                })
+                position = None
+                equity_curve.append(equity)
+                continue
+
+        # 2) Signal-driven entries/exits, filled at next bar open (raw price).
+        signal = bar.get('signal')
+        if signal == 1.0 and position is None:
+            entry_price = nxt['open']
+            size_quote = min(risk.position_size(equity), equity)
+            if size_quote > 0:
+                amount = size_quote / entry_price
+                equity -= amount * entry_price * (1 + fee_pct)
+                position = {'amount': amount, 'entry': entry_price}
+        elif signal == 0.0 and position is not None:
+            exit_price = nxt['open']
+            proceeds = position['amount'] * exit_price * (1 - fee_pct)
+            pnl = proceeds - position['amount'] * position['entry'] * (1 + fee_pct)
+            equity += proceeds
+            trades.append({
+                'exit_bar': str(nxt['ts']), 'reason': 'signal',
+                'entry': position['entry'], 'exit': exit_price,
+                'amount': position['amount'], 'pnl': pnl,
+            })
+            position = None
+            equity_curve.append(equity)
+
+    # Mark-to-market the open position at the last close (if any).
+    if position is not None and rows:
+        equity += position['amount'] * rows[-1]['close']
+
+    max_dd = risk.max_drawdown(equity_curve)
+    wins = sum(1 for t in trades if t['pnl'] > 0)
+    metrics = {
+        'final_equity': round(equity, 4),
+        'total_return_pct': round((equity / starting_equity - 1) * 100, 4),
+        'max_drawdown_pct': round(max_dd * 100, 4),
+        'n_trades': len(trades),
+        'n_wins': wins,
+        'drawdown_breached': risk.breach_drawdown(equity_curve),
+    }
+    return {'equity_curve': equity_curve, 'trades': trades, 'metrics': metrics}
+
+
+def main():
+    """CLI: fetch candles, run the backtest, print a report."""
+    parser = argparse.ArgumentParser(description='MemecoinsAI momentum backtest')
+    parser.add_argument('--exchange', default='binance')
+    parser.add_argument('--symbol', default='DOGE/USDT')
+    parser.add_argument('--days', type=int, default=30)
+    parser.add_argument('--fast', type=int, default=9)
+    parser.add_argument('--slow', type=int, default=21)
+    parser.add_argument('--equity', type=float, default=1000.0)
+    parser.add_argument('--save', action='store_true',
+                        help='record simulated trades into the persistence store')
+    args = parser.parse_args()
+
+    df = fetch_ohlcv(args.exchange, args.symbol, days=args.days)
+    if df is None or df.empty:
+        logger.error("No OHLCV data; aborting")
+        return
+    df = add_signals(df, fast=args.fast, slow=args.slow)
+    result = run_backtest(df, starting_equity=args.equity)
+
+    print(f"\n=== Backtest report: {args.symbol} on {args.exchange} "
+          f"({args.days}d, SMA {args.fast}/{args.slow}) ===")
+    for key, value in result['metrics'].items():
+        print(f"{key}: {value}")
+    if args.save:
+        from persistence import PersistenceStore
+        store = PersistenceStore()
+        for trade in result['trades']:
+            store.record_trade({
+                'exchange': args.exchange, 'symbol': args.symbol,
+                'side': 'sell', 'amount': trade['amount'],
+                'price': trade['exit'], 'cost': trade['amount'] * trade['exit'],
+                'dry_run': True, 'status': f"backtest-{trade['reason']}",
+            })
+        store.close()
+        logger.info(f"Saved {len(result['trades'])} simulated trades")
+
+
+if __name__ == '__main__':
+    main()
