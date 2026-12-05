@@ -227,7 +227,8 @@ def add_atr(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
 def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                  starting_equity: float = 1000.0,
                  fee_pct: float = DEFAULT_FEE_PCT,
-                 vol_sizing: bool = False) -> Dict:
+                 vol_sizing: bool = False,
+                 atr_stop_mult: Optional[float] = None) -> Dict:
     """
     Simulate a signal-driven strategy over an OHLCV dataframe (see
     add_signals / add_rsi_signals / add_macd_signals for signal sources).
@@ -246,6 +247,9 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         fee_pct: fee fraction per leg (e.g. 0.001 = 0.1%)
         vol_sizing: size entries with RiskManager.volatility_adjusted_size
             (ATR computed on the fly when the df lacks an 'atr' column)
+        atr_stop_mult: when set, exits use an ATR-based stop
+            (entry - atr_stop_mult * ATR-at-entry) instead of the fixed
+            stop_loss_pct; take-profit stays fixed-percentage
 
     Returns:
         dict: equity_curve, trades, and metrics (final_equity,
@@ -253,7 +257,7 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
     """
     if risk is None:
         risk = RiskManager()
-    if vol_sizing and 'atr' not in df.columns:
+    if (vol_sizing or atr_stop_mult is not None) and 'atr' not in df.columns:
         df = add_atr(df)
     equity = starting_equity
     equity_curve: List[float] = [equity]
@@ -269,12 +273,26 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         #    Stops/targets are based on the RAW entry price; fees are applied
         #    to the PnL legs, not to the risk levels.
         if position is not None:
-            exit_reason = risk.check_exit(position['entry'], bar['close'],
-                                          bar_low=bar['low'], bar_high=bar['high'])
-            if exit_reason:
+            # ATR-based stop (when enabled) takes precedence over the fixed
+            # percentage stop; take-profit is always fixed-percentage.
+            atr_stop = position.get('stop_price')
+            if atr_stop is not None:
+                exit_reason = None
+                if bar['low'] <= atr_stop:
+                    exit_reason = 'stop_loss'
+                elif bar['high'] >= risk.take_profit_price(position['entry']):
+                    exit_reason = 'take_profit'
+                exit_price = (atr_stop if exit_reason == 'stop_loss'
+                              else risk.take_profit_price(position['entry'])
+                              if exit_reason == 'take_profit' else None)
+            else:
+                exit_reason = risk.check_exit(position['entry'], bar['close'],
+                                              bar_low=bar['low'], bar_high=bar['high'])
                 exit_price = (risk.stop_loss_price(position['entry'])
                               if exit_reason == 'stop_loss'
-                              else risk.take_profit_price(position['entry']))
+                              else risk.take_profit_price(position['entry'])
+                              if exit_reason == 'take_profit' else None)
+            if exit_reason:
                 proceeds = position['amount'] * exit_price * (1 - fee_pct)
                 pnl = proceeds - position['amount'] * position['entry'] * (1 + fee_pct)
                 equity += proceeds
@@ -298,8 +316,15 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                 size_quote = min(risk.position_size(equity), equity)
             if size_quote > 0:
                 amount = size_quote / entry_price
+                stop_price = None
+                if atr_stop_mult is not None:
+                    atr_value = bar.get('atr')
+                    if atr_value is not None and atr_value == atr_value \
+                            and atr_value > 0:
+                        stop_price = entry_price - atr_stop_mult * atr_value
                 equity -= amount * entry_price * (1 + fee_pct)
-                position = {'amount': amount, 'entry': entry_price}
+                position = {'amount': amount, 'entry': entry_price,
+                            'stop_price': stop_price}
         elif signal == 0.0 and position is not None:
             exit_price = nxt['open']
             proceeds = position['amount'] * exit_price * (1 - fee_pct)
@@ -334,7 +359,8 @@ def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                          starting_equity: float = 1000.0,
                          fee_pct: float = DEFAULT_FEE_PCT,
                          chunk_hours: int = 168,
-                         vol_sizing: bool = False) -> Dict:
+                         vol_sizing: bool = False,
+                         atr_stop_mult: Optional[float] = None) -> Dict:
     """
     Split candles into fixed-size time chunks and backtest each independently
     (equity resets per chunk). Reveals strategy stability across market
@@ -361,7 +387,8 @@ def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         if len(piece) >= 2:
             result = run_backtest(piece, risk=risk,
                                   starting_equity=starting_equity,
-                                  fee_pct=fee_pct, vol_sizing=vol_sizing)
+                                  fee_pct=fee_pct, vol_sizing=vol_sizing,
+                                  atr_stop_mult=atr_stop_mult)
             chunks.append(result['metrics'])
         start += chunk_hours
     returns = [c['total_return_pct'] for c in chunks]
@@ -498,6 +525,9 @@ def main():
     parser.add_argument('--vol-sizing', action='store_true',
                         help='size entries by ATR (volatility-targeted '
                              'sizing via RiskManager) instead of the flat cap')
+    parser.add_argument('--atr-stop', type=float, default=None, metavar='MULT',
+                        help='use an ATR-based stop-loss (entry - MULT*ATR) '
+                             'instead of the fixed stop_loss_pct')
     parser.add_argument('--chunks', type=int, default=None, metavar='BARS',
                         help='run chunked validation with BARS-sized windows '
                              '(e.g. 168 = weekly) instead of one cumulative run')
@@ -523,7 +553,8 @@ def main():
     if args.chunks:
         result = run_chunked_backtest(df, starting_equity=args.equity,
                                       chunk_hours=args.chunks,
-                                      vol_sizing=args.vol_sizing)
+                                      vol_sizing=args.vol_sizing,
+                                      atr_stop_mult=args.atr_stop)
         print(f"\n=== Chunked backtest: {args.symbol} on {args.exchange} "
               f"({args.days}d, {args.strategy.upper()}, {args.chunks}-bar chunks) ===")
         for i, metrics in enumerate(result['chunks'], start=1):
@@ -533,7 +564,8 @@ def main():
         return
 
     result = run_backtest(df, starting_equity=args.equity,
-                          vol_sizing=args.vol_sizing)
+                          vol_sizing=args.vol_sizing,
+                          atr_stop_mult=args.atr_stop)
 
     print(f"\n=== Backtest report: {args.symbol} on {args.exchange} "
           f"({args.days}d, {args.strategy.upper()}) ===")

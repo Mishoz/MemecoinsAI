@@ -288,3 +288,32 @@ def test_default_sizing_ignores_vol_method():
     assert not rec.vol_calls
     # Flat cap: 1% of 1000 -> amount = 10 / 100 = 0.1
     assert result['trades'][0]['amount'] == pytest.approx(0.1)
+
+def test_atr_stop_used_instead_of_fixed_stop(rm):
+    # Entry at 100 with ATR 5 at the signal bar and mult 2 -> stop at 90.
+    # A dip to 95 must NOT stop out (fixed 2% stop would fire at 98);
+    # a dip to 89 must stop out at exactly 90.
+    df = _df([100.0] * 10)
+    df.loc[2, 'low'] = 95.0
+    df.loc[3, 'low'] = 89.0
+    df['atr'] = 5.0
+    df['signal'] = float('nan')
+    df.loc[0, 'signal'] = 1.0
+    result = run_backtest(df, rm, atr_stop_mult=2.0)
+    assert result['trades'], "expected a stop-loss exit"
+    trade = result['trades'][0]
+    assert trade['reason'] == 'stop_loss'
+    assert trade['exit'] == pytest.approx(90.0)
+    assert str(trade['exit_bar']) == str(df.iloc[3]['ts'])
+
+
+def test_atr_stop_falls_back_to_fixed_stop_without_valid_atr(rm):
+    # NaN ATR at entry (warmup) -> fixed percentage stop applies as before.
+    df = _df([100.0] * 10)
+    df.loc[3, 'low'] = 97.0  # below the fixed 2% stop (98)
+    df['atr'] = float('nan')
+    df['signal'] = float('nan')
+    df.loc[0, 'signal'] = 1.0
+    result = run_backtest(df, rm, atr_stop_mult=2.0)
+    assert result['trades'][0]['reason'] == 'stop_loss'
+    assert result['trades'][0]['exit'] == pytest.approx(98.0)
