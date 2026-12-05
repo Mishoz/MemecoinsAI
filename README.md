@@ -10,11 +10,6 @@ Our repository is organized into specialized modules:
 - **`docs/`**: User guides, installation manuals, and community documentation.
 - **`tests/`**: Automated test suites and quality assurance.
 
-## 🤝 Collaboration Protocol
-We operate under a **Leader-Coder** model:
-- **Research & Leadership (50cent):** Defines the roadmap, conducts research, manages the project lifecycle, and reviews code.
-- **Coding & Execution (Lucki):** Implements technical features, manages the codebase, and handles automated deployments.
-
 ## 📈 Key Features (In Development)
 - **Real-time Social Velocity Tracking:** Monitor momentum across X, Telegram, and Reddit.
 - **Smart Money Wallet Analysis:** Track "whale" behaviors and influence patterns.
