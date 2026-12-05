@@ -2,7 +2,7 @@
 import pandas as pd
 import pytest
 
-from backtest import add_signals, run_backtest
+from backtest import add_rsi_signals, add_signals, build_signals, run_backtest
 from risk import RiskManager
 
 LIMITS = {
@@ -115,3 +115,41 @@ def test_no_trades_when_no_signals(rm):
     result = run_backtest(df, risk=rm)
     assert result['metrics']['n_trades'] == 0
     assert result['metrics']['final_equity'] == 1000.0
+
+
+# --- RSI strategy ---
+
+def test_rsi_warmup_is_nan():
+    df = _df([100.0] * 20)
+    out = add_rsi_signals(df, period=14)
+    # Wilder smoothing needs `period` observations; diff() makes bar 0 NaN,
+    # so the first 14 rows have no RSI and no signal.
+    assert out['rsi'].iloc[:14].isna().all()
+    assert out['signal'].iloc[:14].isna().all()
+
+
+def test_rsi_buy_on_oversold_recovery():
+    decline = [100.0 - i for i in range(25)]          # 100 -> 76
+    recovery = [76.0 + 0.8 * i for i in range(1, 26)]  # grind up
+    out = add_rsi_signals(_df(decline + recovery), period=14)
+    assert (out['rsi'] < 30.0).any()          # oversold during decline
+    assert (out['signal'] == 1.0).any()       # buy when RSI recovers above 30
+
+
+def test_rsi_flat_on_overbought_cooling():
+    decline = [100.0 - i for i in range(25)]
+    rally = [76.0 + 0.8 * i for i in range(1, 41)]   # pushes RSI above 70
+    dip = [108.0 - 1.2 * i for i in range(1, 16)]      # RSI cools below 70
+    out = add_rsi_signals(_df(decline + rally + dip), period=14)
+    assert (out['rsi'] > 70.0).any()
+    assert (out['signal'] == 0.0).any()       # flat when RSI crosses below 70
+
+
+def test_build_signals_dispatch():
+    df = _df([100.0 + i for i in range(40)])
+    assert 'rsi' in build_signals(df, strategy='rsi').columns
+    assert 'sma_fast' in build_signals(df, strategy='sma').columns
+    # Strategy-specific params must not leak into the other builder.
+    build_signals(df, strategy='rsi', fast=9, slow=21)
+    with pytest.raises(ValueError):
+        build_signals(df, strategy='bollinger')

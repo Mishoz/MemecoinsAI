@@ -105,6 +105,56 @@ def add_signals(df: pd.DataFrame, fast: int = 9, slow: int = 21) -> pd.DataFrame
     return out
 
 
+def add_rsi_signals(df: pd.DataFrame, period: int = 14,
+                    lower: float = 30.0, upper: float = 70.0) -> pd.DataFrame:
+    """
+    Add RSI (Wilder smoothing) columns and a position signal column.
+
+    signal: +1 when RSI crosses back above `lower` (recovery from oversold),
+             0 when RSI crosses below `upper` (cooling from overbought),
+            NaN while RSI is warming up.
+
+    Args:
+        df: OHLCV dataframe
+        period: RSI lookback window
+        lower: oversold threshold (buy trigger)
+        upper: overbought threshold (flat trigger)
+
+    Returns:
+        Copy of df with rsi, signal columns
+    """
+    out = df.copy()
+    delta = out['close'].diff()
+    gain = delta.clip(lower=0.0)
+    loss = -delta.clip(upper=0.0)
+    avg_gain = gain.ewm(alpha=1.0 / period, min_periods=period).mean()
+    avg_loss = loss.ewm(alpha=1.0 / period, min_periods=period).mean()
+    rs = avg_gain / avg_loss
+    out['rsi'] = 100.0 - 100.0 / (1.0 + rs)
+    valid = out['rsi'].notna()
+    crossed_up = (out['rsi'] > lower) & (out['rsi'].shift(1) <= lower) & valid
+    crossed_down = (out['rsi'] < upper) & (out['rsi'].shift(1) >= upper) & valid
+    signal = pd.Series(float('nan'), index=out.index)
+    signal[crossed_up] = 1.0
+    signal[crossed_down] = 0.0
+    out['signal'] = signal
+    return out
+
+
+def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataFrame:
+    """Dispatch to the signal builder for the named strategy, passing only
+    the parameters that strategy accepts."""
+    if strategy == 'rsi':
+        allowed = {'period', 'lower', 'upper'}
+        return add_rsi_signals(df, **{k: v for k, v in params.items()
+                                      if k in allowed})
+    if strategy == 'sma':
+        allowed = {'fast', 'slow'}
+        return add_signals(df, **{k: v for k, v in params.items()
+                                  if k in allowed})
+    raise ValueError(f"Unknown strategy: {strategy}")
+
+
 def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                  starting_equity: float = 1000.0,
                  fee_pct: float = DEFAULT_FEE_PCT) -> Dict:
@@ -224,33 +274,42 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
     lines = [
         '# Backtest Report (dry-run simulation)',
         '',
-        f'Generated: {date.today().isoformat()} | strategy: SMA {fast}/{slow} '
-        f'crossover | data: {exchange} 1h OHLCV (public) | fees: '
-        f'{DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
+        f'Generated: {date.today().isoformat()} | strategies: SMA {fast}/{slow} '
+        f'crossover + RSI 14 (30/70) | data: {exchange} 1h OHLCV (public) | '
+        f'fees: {DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
         '',
         'NO real orders are placed. This is a simulation for review only — '
         'live trading additionally requires human approval (AGENTS.md §8).',
         '',
-        '| Symbol | Days | Final equity | Return % | Max DD % | Trades | Wins | DD breached |',
-        '|--------|------|--------------|----------|---------|--------|------|-------------|',
+        '| Strategy | Symbol | Days | Final equity | Return % | Max DD % | Trades | Wins | DD breached |',
+        '|----------|--------|------|--------------|----------|---------|--------|------|-------------|',
+    ]
+    strategies = [
+        ('SMA', dict(strategy='sma', fast=fast, slow=slow)),
+        ('RSI', dict(strategy='rsi')),
     ]
     for symbol in symbols:
         for days in days_list:
             df = fetch_ohlcv(exchange, symbol, days=days)
             if df is None or df.empty:
-                lines.append(f'| {symbol} | {days} | — | no data | — | — | — | — |')
+                for label, _ in strategies:
+                    lines.append(f'| {label} | {symbol} | {days} | — | no data '
+                                 f'| — | — | — | — |')
                 continue
-            df = add_signals(df, fast=fast, slow=slow)
-            metrics = run_backtest(df, starting_equity=equity)['metrics']
-            lines.append(
-                f"| {symbol} | {days} | {metrics['final_equity']} | "
-                f"{metrics['total_return_pct']} | {metrics['max_drawdown_pct']} | "
-                f"{metrics['n_trades']} | {metrics['n_wins']} | "
-                f"{metrics['drawdown_breached']} |"
-            )
+            for label, params in strategies:
+                sig_df = build_signals(df, **params)
+                metrics = run_backtest(sig_df, starting_equity=equity)['metrics']
+                lines.append(
+                    f"| {label} | {symbol} | {days} | {metrics['final_equity']} | "
+                    f"{metrics['total_return_pct']} | {metrics['max_drawdown_pct']} | "
+                    f"{metrics['n_trades']} | {metrics['n_wins']} | "
+                    f"{metrics['drawdown_breached']} |"
+                )
     lines += [
         '',
         '## Notes',
+        '- SMA: buy on fast/slow cross-up, flat on cross-down. RSI 14: buy on '
+        'recovery above 30, flat on cooling below 70.',
         '- Fills at next bar open (no lookahead); intrabar SL/TP use bar '
         'low/high with stop-loss checked first (conservative).',
         '- Position sizing: RiskManager max_position_pct of current equity; '
@@ -272,6 +331,8 @@ def main():
     parser.add_argument('--days', type=int, default=30)
     parser.add_argument('--fast', type=int, default=9)
     parser.add_argument('--slow', type=int, default=21)
+    parser.add_argument('--strategy', choices=['sma', 'rsi'], default='sma',
+                        help='signal strategy (default: sma)')
     parser.add_argument('--equity', type=float, default=1000.0)
     parser.add_argument('--save', action='store_true',
                         help='record simulated trades into the persistence store')
@@ -290,11 +351,11 @@ def main():
     if df is None or df.empty:
         logger.error("No OHLCV data; aborting")
         return
-    df = add_signals(df, fast=args.fast, slow=args.slow)
+    df = build_signals(df, strategy=args.strategy, fast=args.fast, slow=args.slow)
     result = run_backtest(df, starting_equity=args.equity)
 
     print(f"\n=== Backtest report: {args.symbol} on {args.exchange} "
-          f"({args.days}d, SMA {args.fast}/{args.slow}) ===")
+          f"({args.days}d, {args.strategy.upper()}) ===")
     for key, value in result['metrics'].items():
         print(f"{key}: {value}")
     if args.save:
