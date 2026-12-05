@@ -3,3 +3,4 @@ pandas
 scikit-learn
 sqlalchemy
 python-telegram-bot
+websockets>=15  # ccxt.pro WS streams + pumpfun_scanner portal feed

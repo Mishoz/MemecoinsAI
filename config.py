@@ -46,8 +46,14 @@ DEFAULT_INTERVAL: float = 5.0
 # exist (see AGENTS.md §8). Only flip after explicit human sign-off.
 DRY_RUN_DEFAULT: bool = True
 
-# Symbol allowlist for paper trading / smoke tests. Public tickers only.
-SYMBOL_ALLOWLIST: List[str] = ['BTC/USDT', 'ETH/USDT', 'DOGE/USDT']
+# Symbol allowlist for paper trading / smoke tests. MEMECOIN-ONLY per user
+# direction (2026-12-05): no BTC/ETH/other non-meme assets. High-liquidity
+# USDT pairs verified live on Binance/MEXC. Public tickers only.
+SYMBOL_ALLOWLIST: List[str] = [
+    'PEPE/USDT', 'DOGE/USDT', 'SHIB/USDT', 'WIF/USDT', 'BONK/USDT',
+    'FLOKI/USDT', 'MEME/USDT', 'TURBO/USDT', 'BOME/USDT', 'NEIRO/USDT',
+    'PNUT/USDT', 'DOGS/USDT', 'ACT/USDT', 'TRUMP/USDT',
+]
 
 # Persistence: SQLAlchemy database URL (SQLite first, PostgreSQL later).
 DATABASE_URL: str = os.environ.get('MEMECOINS_DATABASE_URL', 'sqlite:///data/memecoins.db')
