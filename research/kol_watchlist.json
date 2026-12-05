@@ -1,0 +1,33 @@
+{
+  "_comment": "KOL-associated coins to monitor. Mints verified via CoinGecko/DexScreener on 2026-12-05. CEX-listed KOL coins (WIF, BONK, TRUMP) are covered by watcher.py's allowlist instead. Read-only monitoring; see research/kol_reputation.md.",
+  "coins": [
+    {
+      "symbol": "ANSEM",
+      "name": "The Black Bull",
+      "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+      "kol": "Ansem (@blknoiz06)",
+      "reputation": "mixed_controversial",
+      "note": "65% supply to Ansem wallet, fees redirected; copycats exist - only this mint counts",
+      "verified": "coingecko+codex.io"
+    },
+    {
+      "symbol": "SPX6900",
+      "name": "SPX6900",
+      "mint": "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+      "kol": "Murad (@MustStopMurad)",
+      "reputation": "poor_untrusted",
+      "note": "ZachXBT exposed 11 hidden wallets; coin ~97% off peak; copycats exist",
+      "verified": "coingecko"
+    },
+    {
+      "symbol": "PUMP",
+      "name": "Pump",
+      "mint": "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn",
+      "kol": "pump.fun ecosystem (Ansem-adjacent narrative)",
+      "reputation": "neutral",
+      "note": "pump.fun's own token; $749M mcap, $16.6M liq; launchpad infrastructure play",
+      "verified": "dexscreener"
+    }
+  ],
+  "cex_covered_by_watcher": ["WIF/USDT", "BONK/USDT", "TRUMP/USDT"]
+}
