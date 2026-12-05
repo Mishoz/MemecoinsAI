@@ -4,7 +4,7 @@
 
 ## 🛠 Project Architecture
 Our repository is organized into specialized modules:
-- **`description/`**: Project overview, collaboration protocols, and high-level research.
+- **`description/`**: Project overview and high-level research.
 - **`research/`**: Deep-dives into market trends, data analysis, and competitive intelligence.
 - **`development/`**: Technical specifications, API schemas, and environment configurations.
 - **`docs/`**: User guides, installation manuals, and community documentation.

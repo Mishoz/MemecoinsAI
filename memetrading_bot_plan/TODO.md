@@ -1,4 +1,4 @@
-# Lucki's Task List (Phase 1)
+# Task List (Phase 1)
 
 ## Current Focus: Foundation & Basic Trading
 - [x] Initialize git repository (if not already done).
@@ -53,6 +53,6 @@
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
       protected-file consent gate (approval prompt timed out); corrections flagged in
       PR #2 body instead.
-- [ ] Live trading: forbidden until risk module + backtest report reviewed and humans
-      (Maloneam / Hristo Botev) approve (AGENTS.md §8).
+- [ ] Live trading: forbidden until risk module + backtest report reviewed and the
+      human owner approves (AGENTS.md §8).
 - [ ] True X/Telegram sentiment feeds (Phase 2, needs API access decisions).

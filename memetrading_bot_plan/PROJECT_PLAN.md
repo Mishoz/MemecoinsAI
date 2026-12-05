@@ -49,7 +49,3 @@ The goal is to build a high-frequency, sentiment-aware memecoin trading bot capa
 - **Libraries:** `ccxt` (Exchange API), `pandas` (Data handling), `scikit-learn` (Simple sentiment), `sqlalchemy` (DB), `python-telegram-bot` (Alerts).
 - **Database:** PostgreSQL or SQLite for trade history.
 - **Infrastructure:** Docker for containerization, AWS/DigitalOcean for hosting.
-
-## Task Assignments
-- **50cent:** Research, Strategy Planning, Risk Modeling, Sentiment Analysis Logic.
-- **Lucki:** Coding, API Integration, Database Schema, Deployment.

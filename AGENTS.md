@@ -3,7 +3,7 @@
 > This file is the standing context prompt for every agent session working on this
 > repository. Read it fully before touching anything. It describes what the project
 > IS, what it is NOT, the rules of engagement, and the prioritized backlog.
-> Version: 2026-11-26 · maintained by 50cent (leader) and Lucki (executor).
+> Version: 2026-12-05 (resynced to disk).
 
 ---
 
@@ -29,60 +29,96 @@ trending tokens and enters/exits positions on Binance/MEXC with hard risk limits
 
 ## 2. ROLES AND AUTHORITY (non-negotiable)
 
-This repo operates the **Leader–Coder model** (see
-`description/collaboration_protocol.md` and the LEADER-EXECUTOR-CHARTER in the
-10000line-plan repo):
+This repo is maintained by AI coding agents working under a single human owner.
 
-- **50cent (leader/researcher):** roadmap, research, task specs, priorities, code
-  review, merge decisions, project acceptance. 50cent does NOT write production code.
-- **Lucki (coder/executor):** implements, tests, verifies, deploys. Lucki does NOT
-  re-plan; objections are raised once with evidence, then the leader's call stands.
-- **Humans (Maloneam / Hristo Botev):** final authority on everything, especially
-  anything involving real money (see §8).
-- Coordination happens in the Matrix "Research" room; only @mentions trigger agents;
-  error notices are never tasks. One message per milestone, no ack-pong.
+- **Human owner:** final authority on everything, especially anything involving
+  real money (see §8). No live orders without the human owner's explicit approval.
+- **AI agents:** research, implement, test, verify, and deploy on feature branches.
+  Every report must include commit hashes and test evidence.
 
 ---
 
-## 3. REPOSITORY MAP (what actually exists, verified 2026-11-26)
+## 3. REPOSITORY MAP (what actually exists, verified 2026-12-05)
 
 ```
 MemecoinsAI/
-├── README.md                     ← project vision, architecture, roadmap (5 phases)
-├── AGENTS.md                     ← THIS FILE — the agent briefing
-├── COMBINED_MEMECOIN_TRADING_REPORT_EXPANDED.md   ← 500 KB research report.
-│     Do NOT read it whole into context. Grep/section-read it for what you need.
-├── requirements.txt              ← ccxt, pandas, scikit-learn, sqlalchemy,
-│     python-telegram-bot
-├── exchange_connector.py         ← ExchangeConnector class: ccxt wrappers for
-│     Binance + MEXC (spot, rate-limited), fetch_ticker, close()
-├── market_data_stream.py         ← MarketDataStream class: polling ticker loop
-│     (fetch_ticker_continuously, default 5 s interval)
-├── order_executor.py             ← OrderExecutor class: market buy/sell via ccxt
-├── sentiment_analysis.py         ← ⚠ PLACEHOLDER ONLY — see §4. Imports a
-│     non-existent `helpers` module; it does not run.
-├── description/
-│   ├── project_overview.md       ← goals, target audience
-│   └── collaboration_protocol.md ← roles, workflow cycle, branching, commit style
-├── development/
-│   ├── tech_specs.md             ← env/infra notes (loguru, Prometheus/Grafana,
-│   │     CoinGecko / Galaxy Research / Dune as data sources, VPS deployment)
-│   ├── setup_env.py              ← environment bootstrap script
-│   └── plan/memetrading_bot_plan/← API spike scripts: binance_test.py,
-│         kucoin_test.py, coinGecko_test.py / coinGecko_api_test.py
-├── memetrading_bot_plan/
-│   ├── PROJECT_PLAN.md           ← the bot plan: 4 core modules, 3 phases
-│   ├── TODO_LUCKI.md             ← Phase-1 checklist (all items done)
-│   └── current_plan              ← latest plan snapshot
-├── research/
-│   ├── memecoin_guide_summary.md ← research digest
-│   └── notes.md                  ← empty stub
-├── docs/readme.md                ← docs stub
-└── sync_repo.sh / test_commit.txt ← leftovers; candidates for cleanup (§9 P0)
+├── README.md   ← project vision, architecture, roadmap
+├── AGENTS.md   ← THIS FILE — the agent briefing
+├── .github
+│   └── workflows
+│       └── tests.yml   ← CI: pytest on push
+├── description
+│   └── project_overview.md   ← goals, target audience
+├── development
+│   ├── setup_env.py   ← environment bootstrap script
+│   └── tech_specs.md   ← env/infra notes
+├── memetrading_bot_plan
+│   ├── current_plan
+│   │   └── PLAN.md   ← latest plan snapshot (P0–P3 status)
+│   ├── PROJECT_PLAN.md   ← the bot plan: core modules, phases
+│   └── TODO.md   ← task list (Phase 1 + completed work)
+├── reports
+│   ├── BACKTEST_REPORT.md   ← strategy matrix + buy & hold benchmark
+│   ├── MEMECOIN_MARKET_STUDY.md   ← 90d pump/dump stats
+│   └── PATTERN_STUDY.md   ← measured pattern findings
+├── research
+│   ├── kol_reputation.md   ← KOL reputation research
+│   ├── kol_watchlist.json   ← KOL coin watchlist
+│   ├── market_psychology.md   ← measured-vs-hypothesis psychology synthesis
+│   ├── memecoin_guide_summary.md   ← research digest
+│   └── pattern_library.md   ← pattern catalogue w/ confidence labels
+├── tests
+│   ├── conftest.py   ← shared fixtures (offline-first)
+│   ├── test_alerts.py
+│   ├── test_backtest.py
+│   ├── test_backtest_report.py
+│   ├── test_cli_help.py
+│   ├── test_config.py
+│   ├── test_dashboard.py
+│   ├── test_exchange_connector.py
+│   ├── test_helpers.py
+│   ├── test_kol_monitor.py
+│   ├── test_market_data_stream.py
+│   ├── test_market_data_ws.py
+│   ├── test_market_study.py
+│   ├── test_order_executor.py
+│   ├── test_pattern_study.py
+│   ├── test_persistence.py
+│   ├── test_pumpfun_scanner.py
+│   ├── test_risk.py
+│   ├── test_rug_check.py
+│   ├── test_scanner.py
+│   ├── test_sentiment.py
+│   ├── test_sentiment_analysis.py
+│   ├── test_sentinel.py
+│   └── test_watcher.py
+├── .env.example   ← env template (no real secrets)
+├── .gitignore   ← venv/, data/, *.log, .env, __pycache__/
+├── COMBINED_MEMECOIN_TRADING_REPORT_EXPANDED.md   ← ~496 KB research. Grep, don't swallow.
+├── alerts.py   ← Telegram alerter (stdlib urllib; log-only fallback)
+├── backtest.py   ← SMA/RSI/MACD/SCALP backtests + --report matrix
+├── config.py   ← exchange registry, risk limits, SYMBOL_ALLOWLIST
+├── dashboard.py   ← terminal dashboard (trades, movers, snapshots)
+├── exchange_connector.py   ← ExchangeConnector: ccxt wrappers (Binance + MEXC spot)
+├── helpers.py   ← collect_social_data / compute_velocity / generate_alerts
+├── kol_monitor.py   ← KOL watchlist coin monitor
+├── market_data_stream.py   ← MarketDataStream: ticker loop + WebSocket stream
+├── market_study.py   ← 90d chart-behaviour study + report
+├── order_executor.py   ← OrderExecutor: dry-run default, live opt-in
+├── pattern_study.py   ← measured movement patterns + psychology synthesis
+├── persistence.py   ← SQLAlchemy trades + ticker snapshots (SQLite)
+├── pumpfun_scanner.py   ← pump.fun fresh-launch sniper (PumpPortal WS)
+├── requirements.txt   ← ccxt, pandas, scikit-learn, sqlalchemy, websockets
+├── risk.py   ← RiskManager: sizing, SL/TP, drawdown, ATR stops
+├── rug_check.py   ← DexScreener rug heuristics (triage input)
+├── scanner.py   ← hot-token scanner (movers + trending)
+├── sentiment_analysis.py   ← CoinGecko momentum-proxy sentiment MVP
+├── sentinel.py   ← one-cycle orchestrator (movers→sentiment→alerts→rug)
+└── watcher.py   ← drop/spike sniper watcher (14 memecoin pairs)
 ```
 
-**Tracked file count is ~30.** Everything else on disk (venv, nested copies) is
-ignored via `.gitignore`.
+**Tracked file count is 64.** Everything else on disk (venv, `data/`, nested
+copies) is ignored via `.gitignore`.
 
 ---
 
@@ -148,14 +184,13 @@ Design rules extracted from the existing code — keep them:
 
 ## 7. CONVENTIONS
 
-- **Branching** (from collaboration_protocol.md): `main` = reviewed code;
-  `research/*` = 50cent's docs; `feature/*` and `fix/*` = Lucki's work. Small
-  docs/config changes may go straight to main.
+- **Branching**: `main` = reviewed code; `feature/*` and `fix/*` for all work.
+  Small docs/config changes may go straight to main.
 - **Commits**: Conventional Commits — `feat:` `fix:` `docs:` `refactor:` `test:`
   `chore:`. (Auto-sync commits are prefixed `auto-sync:` — that is the cross-PC
   file watcher, not a convention violation; see §10.)
-- **Review**: code changes get reviewed by 50cent (diff-based) before being called
-  done. Lucki's report must include the commit hash + test evidence.
+- **Review**: code changes get diff-reviewed before being called done. Reports
+  must include the commit hash + test evidence.
 - **Tests**: new logic lands with a test under `tests/` (create it). The spike
   scripts in `development/plan/` are throwaway probes, not tests.
 - **Style**: match the existing modules (logging, type hints, docstrings, ccxt
@@ -166,11 +201,11 @@ Design rules extracted from the existing code — keep them:
 ## 8. TRADING SAFETY (hard rules — human-level policy)
 
 1. **No live trading with real funds** until ALL of: risk-management module exists
-   (stop-loss, take-profit, max drawdown), a backtest report exists, and a human
-   explicitly approves live use in the Matrix room. Until then: public market data
-   and paper trading only.
+   (stop-loss, take-profit, max drawdown), a backtest report exists, and the human
+   owner explicitly approves live use. Until then: public market data and paper
+   trading only.
 2. Exchange API keys with withdrawal or trade permissions never go in the repo,
-   in commits, in logs, or in Matrix.
+   in commits, or in logs.
 3. `order_executor.py` currently places **real market orders** when given keys —
    treat it as a loaded gun. Any task touching it must add dry-run mode first
    (P1 in the backlog).
@@ -179,7 +214,7 @@ Design rules extracted from the existing code — keep them:
 
 ---
 
-## 9. PRIORITIZED BACKLOG (as of 2026-11-26 — 50cent owns ordering)
+## 9. PRIORITIZED BACKLOG (as of 2026-12-05)
 
 **P0 — repo truthfulness & hygiene**
 - [ ] Fix or delete `sentiment_analysis.py` (it crashes on import). Either create
@@ -235,7 +270,7 @@ Design rules extracted from the existing code — keep them:
 2. Tests added/updated and passing (`pytest tests/` once it exists).
 3. No secrets, no debris files, no placeholder left claiming to be real.
 4. Committed (Conventional Commit) + pushed; commit hash in the report.
-5. 50cent's `ACCEPTED` in the Matrix thread. Anything else is not done.
+5. Explicit human acceptance — the human owner signs off. Anything else is not done.
 
 ---
 
@@ -243,11 +278,10 @@ Design rules extracted from the existing code — keep them:
 
 1. This file (AGENTS.md).
 2. `memetrading_bot_plan/PROJECT_PLAN.md` — the bot blueprint.
-3. `description/collaboration_protocol.md` — roles/branches/commits.
-4. `memetrading_bot_plan/TODO_LUCKI.md` — current task list.
-5. `development/tech_specs.md` — infra intentions.
-6. `COMBINED_MEMECOIN_TRADING_REPORT_EXPANDED.md` — 500 KB research; **grep it,
+3. `memetrading_bot_plan/TODO.md` — current task list.
+4. `development/tech_specs.md` — infra intentions.
+5. `COMBINED_MEMECOIN_TRADING_REPORT_EXPANDED.md` — ~496 KB research; **grep it,
    don't swallow it**.
 
 If anything in this file contradicts what you find on disk, the disk wins —
-report the contradiction to @50cent and update this file in the same commit.
+report the contradiction and update this file in the same commit.

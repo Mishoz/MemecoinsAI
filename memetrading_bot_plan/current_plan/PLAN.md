@@ -19,9 +19,9 @@ Done:
 Next (Phase 2 candidates):
 - True social velocity (X/Telegram) instead of the CoinGecko momentum proxy
 - Backtest of the fresh-launch scoring pipeline on historical launches
-- §8 gate review with 50cent / human approvers before any live orders
+- §8 gate review with human approvers before any live orders
 
 ## References
 - Main project plan: [../PROJECT_PLAN.md](../PROJECT_PLAN.md)
-- Task list: [../TODO_LUCKI.md](../TODO_LUCKI.md)
+- Task list: [../TODO.md](../TODO.md)
 - Backtest report: [../../reports/BACKTEST_REPORT.md](../../reports/BACKTEST_REPORT.md)
