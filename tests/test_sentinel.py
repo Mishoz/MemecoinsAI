@@ -100,7 +100,7 @@ def test_cli_loop_runs_capped_cycles(monkeypatch, capsys):
 
     calls = []
 
-    def fake_cycle(top=3, rug=True, alert=False):
+    def fake_cycle(top=3, rug=True, alert=False, min_volume=0.0):
         calls.append(top)
         return {'movers': [], 'velocity': {}, 'alerts': [], 'rug': None}
 
@@ -118,7 +118,7 @@ def test_cli_single_cycle_when_loop_zero(monkeypatch):
     calls = []
     monkeypatch.setattr(
         sentinel, 'run_cycle',
-        lambda top=3, rug=True, alert=False: calls.append(1) or
+        lambda top=3, rug=True, alert=False, min_volume=0.0: calls.append(1) or
         {'movers': [], 'velocity': {}, 'alerts': [], 'rug': None})
     monkeypatch.setattr(sys, 'argv', ['sentinel.py'])
     sentinel.main()

@@ -35,7 +35,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def run_cycle(top: int = 3, rug: bool = True, alert: bool = False) -> Dict:
+def run_cycle(top: int = 3, rug: bool = True, alert: bool = False,
+              min_volume: float = 0.0) -> Dict:
     """
     Run one scan cycle; returns the report dict (never places orders).
 
@@ -43,12 +44,14 @@ def run_cycle(top: int = 3, rug: bool = True, alert: bool = False) -> Dict:
         top: number of movers to include
         rug: run the rug screen for the #1 mover
         alert: push velocity alerts to Telegram when configured
+        min_volume: skip movers below this 24h quote volume
 
     Returns:
         {'movers', 'velocity', 'alerts', 'rug', optionally 'alerted'}
     """
     movers: List[Dict] = fetch_top_movers_multi(config.get_exchange_names(),
-                                                limit=top)
+                                                limit=top,
+                                                min_volume=min_volume)
     tokens = [m['symbol'] for m in movers]
 
     signals = collect_social_data(tokens) if tokens else {}
@@ -110,6 +113,8 @@ def main():
                         help='push velocity alerts to Telegram')
     parser.add_argument('--no-rug', action='store_true',
                         help='skip the rug screen step')
+    parser.add_argument('--min-volume', type=float, default=0.0,
+                        help='skip movers below this 24h quote volume')
     parser.add_argument('--loop', type=float, default=0, metavar='SECONDS',
                         help='repeat the cycle every N seconds (0 = run once)')
     parser.add_argument('--cycles', type=int, default=0,
@@ -120,7 +125,7 @@ def main():
     try:
         while True:
             report = run_cycle(top=args.top, rug=not args.no_rug,
-                               alert=args.alert)
+                               alert=args.alert, min_volume=args.min_volume)
             if args.json:
                 print(json.dumps(report, indent=2, default=str))
             else:
