@@ -44,7 +44,8 @@
 - [x] RiskManager ATR stops + volatility-targeted sizing — `963f5e0`
 - [x] Backtest `--vol-sizing` mode (ATR-sized entries) + NaN ATR guards — `dbf4048`
 - [x] Backtest `--atr-stop MULT` mode (ATR-based stop-loss) — `9a66368`
-- Test suite now 182 passing locally; CI green on every push.
+- [x] `watcher.py` sniper drop/spike watcher (WS-first, rolling window, cooldown, Telegram) — `9aeb5c5`
+- Test suite now 192 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the

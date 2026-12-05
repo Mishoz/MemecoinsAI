@@ -18,6 +18,7 @@ Our repository is organized into specialized modules:
 - **Position Sizing Engine:** Automated risk management based on the "Barbell Model."
 
 ## 🧰 Current Tools (working, dry-run by default)
+- **`watcher.py`** — sniper watcher: always-on WebSocket price monitoring for a watchlist (`--symbols` or `--allowlist`); fires the moment a pair drops `--drop-pct`% inside the `--window` rolling window (optional `--spike-pct`), per-symbol `--cooldown`, `--alert` to Telegram, `--json` event stream, `--duration` for bounded runs. Read-only, never orders.
 - **`sentinel.py`** — one-cycle orchestrator: top movers → sentiment velocity → alerts → rug screen (read-only, never orders); `--loop SECONDS` for repeated cycles, `--min-volume` liquidity filter, `--alert` to push to Telegram.
 - **`backtest.py`** — SMA/RSI/MACD backtests over public OHLCV; `--strategy`, `--chunks BARS` (chunked stability validation), `--vol-sizing` (ATR volatility-targeted entry sizing), `--atr-stop MULT` (ATR-based stop-loss), `--report` writes `reports/BACKTEST_REPORT.md` (matrix incl. buy & hold benchmark `BH %` + chunk-stability table).
 - **`scanner.py`** — hot tokens: 24h movers + CoinGecko trending; `--exchange all` merges Binance + MEXC movers by base asset; `--min-volume` skips low-liquidity traps; `--alert` to Telegram.
