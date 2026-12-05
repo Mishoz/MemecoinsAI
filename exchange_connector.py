@@ -3,9 +3,11 @@
 Exchange Connector for Binance and MEXC using ccxt library.
 Provides unified interface for market data and trading operations.
 """
-import ccxt
 import logging
 from typing import Dict, List, Optional, Union
+
+import config
+from config import build_exchange
 
 # Configure logging
 logging.basicConfig(
@@ -23,22 +25,16 @@ class ExchangeConnector:
         self._initialize_exchanges()
     
     def _initialize_exchanges(self):
-        """Initialize Binance and MEXC connectors."""
+        """Initialize exchange connectors from the config registry."""
         try:
-            # Initialize Binance
-            self.exchanges['binance'] = ccxt.binance({
-                'enableRateLimit': True,
-                'options': {'defaultType': 'spot'},
-            })
-            logger.info("Binance connector initialized")
-            
-            # Initialize MEXC
-            self.exchanges['mexc'] = ccxt.mexc({
-                'enableRateLimit': True,
-                'options': {'defaultType': 'spot'},
-            })
-            logger.info("MEXC connector initialized")
-            
+            for name in config.get_exchange_names():
+                exchange = build_exchange(name)
+                if exchange is not None:
+                    self.exchanges[name] = exchange
+                    logger.info(f"{name} connector initialized")
+                else:
+                    logger.error(f"Failed to initialize {name} connector")
+
         except Exception as e:
             logger.error(f"Error initializing exchanges: {e}")
             raise
