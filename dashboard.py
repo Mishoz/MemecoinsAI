@@ -181,6 +181,8 @@ def main():
     parser.add_argument('--snapshots', action='store_true',
                         help='show recorded ticker snapshots from SQLite')
     parser.add_argument('--snapshots-limit', type=int, default=10)
+    parser.add_argument('--alert-trades', type=int, default=0, metavar='N',
+                        help='push the N most recent trades to Telegram')
     args = parser.parse_args()
 
     store = PersistenceStore()
@@ -203,6 +205,11 @@ def main():
         print()
         print(render_snapshots(store.recent_tickers(limit=args.snapshots_limit),
                                limit=args.snapshots_limit))
+    if args.alert_trades > 0:
+        from alerts import TelegramAlerter
+        delivered = TelegramAlerter().send_trades(
+            store.recent_trades(limit=args.alert_trades))
+        print(f"\nTelegram trades alert delivered: {delivered}")
     store.close()
 
 

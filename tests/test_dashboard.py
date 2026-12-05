@@ -115,3 +115,24 @@ def test_render_snapshots_respects_limit():
     text = render_snapshots(rows, limit=2)
     assert 'Recorded snapshots (2)' in text
     assert 'S0/USDT' in text and 'S2/USDT' not in text
+
+
+def test_dashboard_cli_alert_trades(monkeypatch, capsys):
+    import sys
+
+    import alerts as alerts_module
+    import dashboard
+
+    captured = []
+
+    class FakeAlerter:
+        def send_trades(self, trades):
+            captured.append(trades)
+            return 1
+
+    monkeypatch.setattr(alerts_module, 'TelegramAlerter', FakeAlerter)
+    monkeypatch.setattr(sys, 'argv', ['dashboard.py', '--alert-trades', '2'])
+    dashboard.main()
+    out = capsys.readouterr().out
+    assert 'Telegram trades alert delivered: 1' in out
+    assert len(captured) == 1 and isinstance(captured[0], list)
