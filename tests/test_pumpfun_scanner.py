@@ -389,3 +389,31 @@ def test_max_pair_age_default_is_15_min():
     import pumpfun_scanner as ps
     sig = inspect.signature(ps.enrich)
     assert sig.parameters['max_pair_age_min'].default == 15.0
+
+
+def test_record_hot_gate_and_dedupe(tmp_path, monkeypatch):
+    import pumpfun_scanner as ps
+
+    class _Args:
+        min_score = 70.0
+        alert = False
+
+    monkeypatch.setattr(ps, "HOT_FILE", tmp_path / "hot.log")
+    l = _launch()
+    l.score = 85.0
+    assert ps.record_hot(l, "line", _Args()) is True
+    assert (tmp_path / "hot.log").read_text().endswith("line\n")
+
+    # dedupe set: same mint recorded once
+    hot: set = set()
+    assert ps.record_hot(l, "line", _Args(), hot) is True
+    assert ps.record_hot(l, "line", _Args(), hot) is False
+
+    # below threshold -> not hot
+    l.score = 69.0
+    assert ps.record_hot(l, "line", _Args()) is False
+
+    # existing token -> never hot regardless of score
+    l.score = 85.0
+    l.existing_token = True
+    assert ps.record_hot(l, "line", _Args()) is False

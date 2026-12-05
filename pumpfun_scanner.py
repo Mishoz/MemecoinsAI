@@ -531,6 +531,40 @@ def format_launch(l: Launch) -> str:
             f"{portal} {l.mint} https://dexscreener.com/solana/{l.mint}")
 
 
+def record_hot(launch: Launch, line: str, args,
+               hot_mints: set | None = None) -> bool:
+    """Append to HOT_FILE + Telegram when a launch clears the min-score gate.
+
+    Called at first emit AND after delayed re-analysis (when volume/
+    liquidity data has arrived and the score is meaningful). ``hot_mints``
+    (optional) dedupes so a launch already recorded is never recorded twice.
+    """
+    min_score = float(getattr(args, "min_score", 0.0) or 0.0)
+    # existing tokens (DEX pair predates detection) stay on the firehose
+    # for transparency but are never treated as fresh-launch candidates
+    hot = (min_score > 0 and launch.score >= min_score
+           and not launch.existing_token)
+    if not hot:
+        return False
+    if hot_mints is not None:
+        if launch.mint in hot_mints:
+            return False
+        hot_mints.add(launch.mint)
+    try:
+        HOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with HOT_FILE.open("a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + line + "\n")
+    except OSError as e:  # noqa: PERF203
+        logger.warning("hot-launch record failed: %s", e)
+    if args.alert:
+        try:
+            from alerts import TelegramAlerter
+            TelegramAlerter().send(line)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("alert failed: %s", e)
+    return True
+
+
 def emit_launch(launch: Launch, seen: set, args) -> None:
     """Print/JSON/Telegram one scored launch; persist dedupe state.
 
@@ -554,24 +588,7 @@ def emit_launch(launch: Launch, seen: set, args) -> None:
         print(json.dumps(launch.__dict__), flush=True)
     else:
         print(line, flush=True)
-    min_score = float(getattr(args, "min_score", 0.0) or 0.0)
-    # existing tokens (DEX pair predates detection) stay on the firehose
-    # for transparency but are never treated as fresh-launch candidates
-    hot = (min_score > 0 and launch.score >= min_score
-           and not launch.existing_token)
-    if hot:
-        try:
-            HOT_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with HOT_FILE.open("a", encoding="utf-8") as f:
-                f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + line + "\n")
-        except OSError as e:  # noqa: PERF203
-            logger.warning("hot-launch record failed: %s", e)
-    if args.alert and hot:
-        try:
-            from alerts import TelegramAlerter
-            TelegramAlerter().send(line)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("alert failed: %s", e)
+    record_hot(launch, line, args)
     save_seen(seen)
 
 
@@ -592,6 +609,7 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
     deadline = time.time() + args.duration if args.duration > 0 else None
     backoff = 1.0
     pending: list = []  # (launch, recheck_at) awaiting delayed re-analysis
+    hot_mints: set = set()  # mints already recorded as hot candidates
     while True:
         if deadline and time.time() >= deadline:
             return
@@ -624,9 +642,12 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                                 upd = dict(launch.__dict__)
                                 upd["update"] = True
                                 print(json.dumps(upd), flush=True)
+                                upd_line = format_launch(launch)
                             else:
-                                print(f"[update] {format_launch(launch)}",
-                                      flush=True)
+                                upd_line = f"[update] {format_launch(launch)}"
+                                print(upd_line, flush=True)
+                            # re-analyzed score is the meaningful one — gate it
+                            record_hot(launch, upd_line, args, hot_mints)
                     wait = 30.0
                     if deadline:
                         wait = max(1.0, min(30.0, deadline - now))
