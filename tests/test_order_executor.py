@@ -76,11 +76,13 @@ def test_config_dry_run_default_is_safe():
     assert config.DRY_RUN_DEFAULT is True
 
 
-def test_live_smoke_dry_run_binance(executor, network_available):
-    """Live public ticker + simulated fill; skipped when the network is down."""
-    if not network_available:
-        pytest.skip('network unavailable')
-    order = executor.execute_market_order('binance', 'BTC/USDT', 'buy', 0.001)
+def test_live_smoke_dry_run(executor, reachable_exchange):
+    """Live public ticker + simulated fill; skipped when no exchange API
+    responds (offline or geo-restricted runner)."""
+    if reachable_exchange is None:
+        pytest.skip('no public exchange API reachable from this environment')
+    order = executor.execute_market_order(reachable_exchange, 'BTC/USDT',
+                                          'buy', 0.001)
     assert order is not None
     assert order['dry_run'] is True
     assert order['price'] > 0

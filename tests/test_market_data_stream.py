@@ -56,9 +56,9 @@ def test_fetch_ticker_continuously_unknown_exchange_no_loop(stream):
     stream.fetch_ticker_continuously('nope', 'BTC/USDT', interval=0.0)
 
 
-def test_live_smoke_stream_one_poll(stream, network_available):
-    """Live public-endpoint smoke test; skipped when the network is down."""
-    if not network_available:
-        pytest.skip('network unavailable')
-    stream.fetch_ticker_continuously('binance', 'BTC/USDT',
+def test_live_smoke_stream_one_poll(stream, reachable_exchange):
+    """Live public-endpoint smoke test; skipped when no exchange API responds."""
+    if reachable_exchange is None:
+        pytest.skip('no public exchange API reachable from this environment')
+    stream.fetch_ticker_continuously(reachable_exchange, 'BTC/USDT',
                                      interval=0.0, max_iterations=1)

@@ -53,10 +53,11 @@ def test_get_ticker_handles_exchange_error(connector):
     assert connector.get_ticker('binance', 'BTC/USDT') is None
 
 
-def test_live_smoke_binance_ticker(connector, network_available):
-    """Live public-endpoint smoke test; skipped when the network is down."""
-    if not network_available:
-        pytest.skip('network unavailable')
-    ticker = connector.get_ticker('binance', 'BTC/USDT')
-    assert ticker is not None, 'live Binance ticker fetch failed'
+def test_live_smoke_ticker(connector, reachable_exchange):
+    """Live public-endpoint smoke test; skipped when no exchange API responds
+    (offline or geo-restricted runner, e.g. Binance HTTP 451)."""
+    if reachable_exchange is None:
+        pytest.skip('no public exchange API reachable from this environment')
+    ticker = connector.get_ticker(reachable_exchange, 'BTC/USDT')
+    assert ticker is not None, f'live {reachable_exchange} ticker fetch failed'
     assert float(ticker['last']) > 0
