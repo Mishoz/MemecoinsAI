@@ -1,0 +1,61 @@
+"""Tests for the terminal dashboard (pure rendering + store round-trip)."""
+import os
+
+import pytest
+
+import dashboard
+from persistence import PersistenceStore
+
+
+@pytest.fixture()
+def store(tmp_path):
+    db_path = tmp_path / 'dash_test.db'
+    s = PersistenceStore(f'sqlite:///{db_path}')
+    yield s
+    s.close()
+
+
+def test_trade_stats_counts(store):
+    store.record_trade({'exchange': 'binance', 'symbol': 'DOGE/USDT',
+                        'side': 'buy', 'amount': 10, 'price': 0.1,
+                        'cost': 1.0, 'dry_run': True, 'status': 'backtest-signal'})
+    store.record_trade({'exchange': 'binance', 'symbol': 'BTC/USDT',
+                        'side': 'buy', 'amount': 0.001, 'price': 43000,
+                        'cost': 43.0, 'dry_run': True, 'status': 'paper'})
+    trades = store.recent_trades(limit=10)
+    stats = dashboard.trade_stats(trades)
+    assert stats == {'n': 2, 'dry_run': 2, 'live': 0}
+
+
+def test_render_trade_rows_empty_placeholder():
+    text = dashboard.render_trade_rows([])
+    assert 'No trades recorded' in text
+
+
+def test_render_trade_rows_table(store):
+    store.record_trade({'exchange': 'binance', 'symbol': 'DOGE/USDT',
+                        'side': 'buy', 'amount': 100.0, 'price': 0.123,
+                        'cost': 12.3, 'dry_run': True, 'status': 'backtest-signal'})
+    text = dashboard.render_trade_rows(store.recent_trades(limit=5), limit=5)
+    assert 'SYMBOL' in text and 'DOGE/USDT' in text
+    assert 'paper' in text
+    assert 'backtest-signal' in text
+
+
+def test_render_trade_rows_respects_limit(store):
+    for i in range(5):
+        store.record_trade({'exchange': 'binance', 'symbol': 'DOGE/USDT',
+                            'side': 'buy', 'amount': float(i), 'price': 0.1,
+                            'cost': 0.1, 'dry_run': True, 'status': 'x'})
+    text = dashboard.render_trade_rows(store.recent_trades(limit=10), limit=2)
+    body_rows = [line for line in text.splitlines() if 'DOGE/USDT' in line]
+    assert len(body_rows) == 2
+
+
+def test_render_snapshot_empty():
+    assert 'No live snapshot' in dashboard.render_snapshot([])
+
+
+def test_render_snapshot_lists_symbols():
+    text = dashboard.render_snapshot([{'symbol': 'BTC/USDT', 'last': 43000.0}])
+    assert 'BTC/USDT' in text and '43000' in text

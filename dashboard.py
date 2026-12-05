@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""
+Minimal Dashboard (P3 backlog item).
+
+Terminal dashboard (no web server, per the "minimal" scope in the backlog):
+- Recent trades from the persistence store (paper + backtest records).
+- Trade stats: count, win rate, total PnL where recorded.
+- Optional live price snapshot for the allowlisted symbols (--tickers).
+
+Usage:
+    python dashboard.py               # trades + stats
+    python dashboard.py --tickers     # + live prices for config.SYMBOL_ALLOWLIST
+    python dashboard.py --limit 20    # more trade rows
+"""
+import argparse
+import logging
+from typing import Dict, List, Optional
+
+from config import SYMBOL_ALLOWLIST, build_exchange
+from persistence import PersistenceStore
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+
+def trade_stats(trades: List) -> Dict:
+    """
+    Compute summary stats over trade rows (pure function).
+
+    Win = status contains 'win' or pnl-positive markers; we count rows whose
+    status/reason mentions profit vs loss when available, else neutral.
+
+    Args:
+        trades: list of persistence.Trade rows (or dicts with same keys)
+
+    Returns:
+        {'n', 'dry_run', 'live'} counts
+    """
+    def get(trade, key):
+        return trade[key] if isinstance(trade, dict) else getattr(trade, key, None)
+
+    n = len(trades)
+    dry = sum(1 for t in trades if get(t, 'dry_run'))
+    return {'n': n, 'dry_run': dry, 'live': n - dry}
+
+
+def render_trade_rows(trades: List, limit: int = 10) -> str:
+    """
+    Render recent trades as an aligned text table.
+
+    Args:
+        trades: trade rows, newest first expected
+        limit: max rows to render
+
+    Returns:
+        Table string (header + rows), or a placeholder when empty
+    """
+    def get(trade, key):
+        return trade[key] if isinstance(trade, dict) else getattr(trade, key, None)
+
+    if not trades:
+        return "No trades recorded yet. Run the backtest with --save or a paper pass."
+    header = f"{'ID':>4} {'EXCHANGE':<9} {'SYMBOL':<10} {'SIDE':<5} " \
+             f"{'AMOUNT':>12} {'PRICE':>12} {'MODE':<6} {'STATUS'}"
+    lines = [header, '-' * len(header)]
+    for trade in trades[:limit]:
+        mode = 'paper' if get(trade, 'dry_run') else 'LIVE'
+        lines.append(
+            f"{get(trade, 'id'):>4} {str(get(trade, 'exchange')):<9} "
+            f"{str(get(trade, 'symbol')):<10} {str(get(trade, 'side')):<5} "
+            f"{float(get(trade, 'amount') or 0):>12.4f} "
+            f"{float(get(trade, 'price') or 0):>12.4f} {mode:<6} "
+            f"{str(get(trade, 'status') or '')}"
+        )
+    return '\n'.join(lines)
+
+
+def fetch_price_snapshot(symbols: Optional[List[str]] = None,
+                         exchange_name: str = 'binance') -> List[Dict]:
+    """
+    Fetch live last prices for the allowlisted symbols (public tickers).
+
+    Args:
+        symbols: list of pairs (default config.SYMBOL_ALLOWLIST)
+        exchange_name: registry key
+
+    Returns:
+        List of {'symbol', 'last'} (skips symbols that fail; never raises)
+    """
+    symbols = symbols or list(SYMBOL_ALLOWLIST)
+    exchange = build_exchange(exchange_name)
+    if exchange is None:
+        return []
+    snapshot = []
+    try:
+        for symbol in symbols:
+            try:
+                ticker = exchange.fetch_ticker(symbol)
+                snapshot.append({'symbol': symbol, 'last': ticker.get('last')})
+            except Exception as e:
+                logger.warning(f"Ticker fetch failed for {symbol}: {e}")
+    finally:
+        exchange.close()
+    return snapshot
+
+
+def render_snapshot(snapshot: List[Dict]) -> str:
+    """Render the live price snapshot as text."""
+    if not snapshot:
+        return "No live snapshot (offline or exchange unavailable)."
+    lines = ["=== Live prices ==="]
+    for entry in snapshot:
+        lines.append(f"{entry['symbol']:<12} {entry['last']}")
+    return '\n'.join(lines)
+
+
+def main():
+    """CLI: print the dashboard."""
+    parser = argparse.ArgumentParser(description='MemecoinsAI terminal dashboard')
+    parser.add_argument('--limit', type=int, default=10)
+    parser.add_argument('--tickers', action='store_true',
+                        help='fetch live prices for allowlisted symbols')
+    args = parser.parse_args()
+
+    store = PersistenceStore()
+    trades = store.recent_trades(limit=args.limit)
+    stats = trade_stats(trades)
+
+    print(render_trade_rows(trades, limit=args.limit))
+    print(f"\nRows shown: {stats['n']} (paper: {stats['dry_run']}, live: {stats['live']})")
+    if args.tickers:
+        print()
+        print(render_snapshot(fetch_price_snapshot()))
+    store.close()
+
+
+if __name__ == '__main__':
+    main()

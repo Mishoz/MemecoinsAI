@@ -1,0 +1,83 @@
+"""Tests for the hot-token scanner (pure ranking logic, offline)."""
+import scanner
+
+
+def _tickers():
+    return [
+        {'symbol': 'DOGE/USDT', 'last': 0.1, 'percentageChange': 12.5, 'quoteVolume': 1e8},
+        {'symbol': 'PEPE/USDT', 'last': 0.001, 'percentageChange': 40.0, 'quoteVolume': 5e7},
+        {'symbol': 'BTC/USDT', 'last': 43000, 'percentageChange': -2.0, 'quoteVolume': 9e9},
+        {'symbol': 'BTC/USDC', 'last': 43000, 'percentageChange': 99.0, 'quoteVolume': 1e6},
+        {'symbol': 'DOGE/USD', 'last': 0.1, 'percentageChange': 99.0, 'quoteVolume': 1e6},
+        {'symbol': 'STX/USDT', 'last': 2.0, 'percentageChange': None, 'quoteVolume': 0},
+        {'symbol': 'BTCDOWN/USDT', 'last': 1.0, 'percentageChange': 50.0, 'quoteVolume': 1e5},
+    ]
+
+
+def test_rank_gainers_sorted_desc_and_filtered():
+    movers = scanner.rank_movers(_tickers(), direction='gainers', limit=10)
+    # Only USDT pairs, no leveraged tokens, no None pct.
+    assert [m['symbol'] for m in movers] == ['PEPE/USDT', 'DOGE/USDT', 'BTC/USDT']
+    assert movers[0]['pct_change'] == 40.0
+
+
+def test_rank_losers_sorted_asc():
+    movers = scanner.rank_movers(_tickers(), direction='losers', limit=10)
+    assert movers[0]['symbol'] == 'BTC/USDT'  # -2.0 is the only negative USDT pair
+
+
+def test_rank_respects_limit():
+    assert len(scanner.rank_movers(_tickers(), limit=1)) == 1
+
+
+def test_rank_empty_input():
+    assert scanner.rank_movers([]) == []
+
+
+def test_rank_missing_pct_skipped():
+    movers = scanner.rank_movers([{'symbol': 'X/USDT', 'percentageChange': None}], limit=5)
+    assert movers == []
+
+
+def test_pct_change_prefers_percentage_change_field():
+    t = {'percentageChange': 5.0, 'percentage': 99.0, 'last': 2.0, 'open': 1.0}
+    assert scanner._pct_change(t) == 5.0
+
+
+def test_pct_change_falls_back_to_percentage_field():
+    t = {'percentage': -3.5, 'last': 2.0, 'open': 1.0}
+    assert scanner._pct_change(t) == -3.5
+
+
+def test_pct_change_falls_back_to_open_last():
+    t = {'last': 110.0, 'open': 100.0}
+    assert scanner._pct_change(t) == 10.0
+
+
+def test_pct_change_none_when_nothing_available():
+    assert scanner._pct_change({'last': 1.0}) is None
+
+
+def test_rank_uses_percentage_field_like_live_ccxt():
+    # Live ccxt 4.x binance returns 'percentage' (not 'percentageChange').
+    tickers = [{'symbol': 'PEPE/USDT', 'last': 0.001, 'percentage': 40.0,
+                'quoteVolume': 5e7}]
+    movers = scanner.rank_movers(tickers, limit=5)
+    assert movers[0]['pct_change'] == 40.0
+
+
+def test_format_report_contains_sections():
+    movers = scanner.rank_movers(_tickers(), limit=3)
+    trending = [{'name': 'Pepe', 'symbol': 'PEPE', 'market_cap_rank': 50,
+                 'price_change_24h': 12.3}]
+    report = scanner.format_report(movers, trending, direction='gainers')
+    assert 'Hot tokens' in report
+    assert 'PEPE/USDT' in report
+    assert 'Trending on CoinGecko' in report
+    assert 'Pepe (PEPE) #50' in report
+
+
+def test_format_report_empty_trending():
+    report = scanner.format_report([], [], direction='gainers')
+    assert 'Trending' not in report
+    assert 'top 0 gainers' in report
