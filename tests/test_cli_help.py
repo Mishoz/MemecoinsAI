@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['backtest.py', 'scanner.py', 'sentinel.py', 'sentiment_analysis.py',
          'alerts.py', 'market_data_stream.py', 'order_executor.py',
          'persistence.py', 'rug_check.py', 'dashboard.py', 'watcher.py',
-         'pumpfun_scanner.py', 'market_study.py', 'kol_monitor.py']
+         'pumpfun_scanner.py', 'market_study.py', 'pattern_study.py', 'kol_monitor.py']
 
 
 @pytest.mark.parametrize('tool', TOOLS)
