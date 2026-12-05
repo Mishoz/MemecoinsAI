@@ -343,7 +343,8 @@ def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
 def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
                       slow: int = 21, equity: float = 1000.0,
                       symbols: tuple = ('BTC/USDT', 'ETH/USDT', 'DOGE/USDT'),
-                      days_list: tuple = (30, 90)) -> str:
+                      days_list: tuple = (30, 90),
+                      chunk_hours: int = 168) -> str:
     """
     Run the backtest matrix and write a markdown report (P2 gate deliverable).
 
@@ -354,6 +355,7 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         equity: starting equity per run
         symbols: pairs to test
         days_list: history windows in days
+        chunk_hours: bar size for the chunk-stability table (0 disables it)
 
     Returns:
         The path written
@@ -378,6 +380,7 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         ('RSI', dict(strategy='rsi')),
         ('MACD', dict(strategy='macd')),
     ]
+    chunk_lines = []
     for symbol in symbols:
         for days in days_list:
             df = fetch_ohlcv(exchange, symbol, days=days)
@@ -395,8 +398,30 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
                     f"{metrics['n_trades']} | {metrics['n_wins']} | "
                     f"{metrics['drawdown_breached']} |"
                 )
+                if chunk_hours > 0:
+                    summary = run_chunked_backtest(
+                        sig_df, starting_equity=equity,
+                        chunk_hours=chunk_hours)['summary']
+                    chunk_lines.append(
+                        f"| {label} (chunked) | {symbol} | {days} | "
+                        f"{summary['n_chunks']} | {summary['n_positive_chunks']} | "
+                        f"{summary['mean_return_pct']} | {summary['best_return_pct']} | "
+                        f"{summary['worst_return_pct']} |"
+                    )
+    lines.append('')
+    if chunk_lines:
+        lines += [
+            f'## Chunk Stability ({chunk_hours}-bar chunks)',
+            '',
+            'Each window is split into independent chunks with equity reset — '
+            'a robustness view across market regimes (walk-forward style).',
+            '',
+            '| Strategy | Symbol | Days | Chunks | Positive | Mean % | Best % | Worst % |',
+            '|----------|--------|------|--------|----------|--------|---------|---------|',
+        ]
+        lines += chunk_lines
+        lines.append('')
     lines += [
-        '',
         '## Notes',
         '- SMA: buy on fast/slow cross-up, flat on cross-down. RSI 14: buy on '
         'recovery above 30, flat on cooling below 70. MACD 12/26/9: buy when '
@@ -405,6 +430,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         'low/high with stop-loss checked first (conservative).',
         '- Position sizing: RiskManager max_position_pct of current equity; '
         'stops/targets/drawdown per config.RISK_LIMITS.',
+        '- Chunk Stability: independent per-window runs (equity resets each '
+        'chunk); positive-chunk count is the key robustness signal.',
         '- Results are heuristic evidence for review, not a profitability claim.',
     ]
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)

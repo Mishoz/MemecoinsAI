@@ -25,8 +25,34 @@ NO real orders are placed. This is a simulation for review only — live trading
 | RSI | DOGE/USDT | 90 | 996.0992 | -0.3901 | 0.4517 | 36 | 6 | False |
 | MACD | DOGE/USDT | 90 | 995.3954 | -0.4605 | 0.52 | 82 | 19 | False |
 
+## Chunk Stability (168-bar chunks)
+
+Each window is split into independent chunks with equity reset — a robustness view across market regimes (walk-forward style).
+
+| Strategy | Symbol | Days | Chunks | Positive | Mean % | Best % | Worst % |
+|----------|--------|------|--------|----------|--------|---------|---------|
+| SMA (chunked) | BTC/USDT | 30 | 5 | 0 | -0.0392 | 0.0 | -0.0746 |
+| RSI (chunked) | BTC/USDT | 30 | 5 | 1 | -0.0413 | 0.0539 | -0.0941 |
+| MACD (chunked) | BTC/USDT | 30 | 5 | 0 | -0.0473 | -0.006 | -0.1171 |
+| SMA (chunked) | BTC/USDT | 90 | 13 | 3 | -0.0199 | 0.058 | -0.0731 |
+| RSI (chunked) | BTC/USDT | 90 | 13 | 5 | -0.0195 | 0.0306 | -0.1099 |
+| MACD (chunked) | BTC/USDT | 90 | 13 | 2 | -0.0252 | 0.0709 | -0.0668 |
+| SMA (chunked) | ETH/USDT | 30 | 5 | 0 | -0.0397 | -0.0021 | -0.0859 |
+| RSI (chunked) | ETH/USDT | 30 | 5 | 1 | -0.0295 | 0.0979 | -0.111 |
+| MACD (chunked) | ETH/USDT | 30 | 5 | 0 | -0.0608 | -0.0253 | -0.1459 |
+| SMA (chunked) | ETH/USDT | 90 | 13 | 1 | -0.0325 | 0.0716 | -0.0799 |
+| RSI (chunked) | ETH/USDT | 90 | 13 | 3 | -0.0254 | 0.0574 | -0.1757 |
+| MACD (chunked) | ETH/USDT | 90 | 13 | 2 | -0.0313 | 0.0582 | -0.1022 |
+| SMA (chunked) | DOGE/USDT | 30 | 5 | 0 | -0.0402 | -0.003 | -0.0756 |
+| RSI (chunked) | DOGE/USDT | 30 | 5 | 2 | -0.0125 | 0.0286 | -0.0659 |
+| MACD (chunked) | DOGE/USDT | 30 | 5 | 1 | -0.0606 | 0.0215 | -0.1402 |
+| SMA (chunked) | DOGE/USDT | 90 | 13 | 3 | -0.0257 | 0.115 | -0.1023 |
+| RSI (chunked) | DOGE/USDT | 90 | 13 | 4 | -0.025 | 0.0615 | -0.1538 |
+| MACD (chunked) | DOGE/USDT | 90 | 13 | 1 | -0.0381 | 0.0008 | -0.0882 |
+
 ## Notes
 - SMA: buy on fast/slow cross-up, flat on cross-down. RSI 14: buy on recovery above 30, flat on cooling below 70. MACD 12/26/9: buy when the MACD line crosses above its signal line, flat when it crosses below.
 - Fills at next bar open (no lookahead); intrabar SL/TP use bar low/high with stop-loss checked first (conservative).
 - Position sizing: RiskManager max_position_pct of current equity; stops/targets/drawdown per config.RISK_LIMITS.
+- Chunk Stability: independent per-window runs (equity resets each chunk); positive-chunk count is the key robustness signal.
 - Results are heuristic evidence for review, not a profitability claim.
