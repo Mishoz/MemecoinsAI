@@ -70,3 +70,37 @@ def test_custom_limits_override(rm):
                                 'take_profit_pct': 0.01, 'max_position_pct': 0.5})
     assert tight.stop_loss_price(100.0) == pytest.approx(99.5)
     assert tight.position_size(1000.0) == pytest.approx(500.0)
+
+def test_atr_stop_price():
+    rm = RiskManager()
+    assert rm.atr_stop_price(100.0, 2.0) == pytest.approx(96.0)
+    assert rm.atr_stop_price(100.0, 2.0, atr_mult=1.5) == pytest.approx(97.0)
+
+
+def test_atr_stop_price_falls_back_to_fixed_stop():
+    rm = RiskManager()
+    assert rm.atr_stop_price(100.0, 0.0) == rm.stop_loss_price(100.0)
+    assert rm.atr_stop_price(100.0, None) == rm.stop_loss_price(100.0)
+
+
+def test_volatility_adjusted_size_calm_market_is_full_cap():
+    rm = RiskManager()
+    cap = rm.position_size(1000.0)
+    # ATR 0.5% of price -> below the 1% target -> full cap.
+    assert rm.volatility_adjusted_size(1000.0, 100.0, 0.5) == cap
+
+
+def test_volatility_adjusted_size_scales_down_in_volatile_market():
+    rm = RiskManager()
+    cap = rm.position_size(1000.0)
+    # ATR 3% of price -> 3x target -> a third of the cap.
+    assert rm.volatility_adjusted_size(1000.0, 100.0, 3.0) == pytest.approx(cap / 3)
+
+
+def test_volatility_adjusted_size_degenerate_inputs_return_cap():
+    rm = RiskManager()
+    cap = rm.position_size(1000.0)
+    assert rm.volatility_adjusted_size(1000.0, 0.0, 1.0) == cap
+    assert rm.volatility_adjusted_size(1000.0, 100.0, None) == cap
+    assert rm.volatility_adjusted_size(1000.0, 100.0, 1.0,
+                                       target_atr_pct=0.0) == cap
