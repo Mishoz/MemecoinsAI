@@ -26,7 +26,9 @@
 - [x] P3: Terminal dashboard (trades, stats, live allowlist prices) — `9399ea2`
 - [x] P3: Rug-check MVP (DexScreener heuristics; triage input, not a guarantee) — `9399ea2`
 - [x] WebSocket streaming (ccxt.pro watch_ticker with REST-polling fallback) — this branch
-- [x] Backtest report matrix (reports/BACKTEST_REPORT.md, 3 symbols × 30/90d) — this branch
+- [x] Backtest report matrix (reports/BACKTEST_REPORT.md, 3 symbols × 30/90d × 3 strategies) — this branch
+- [x] RSI strategy for backtest harness (Wilder 14, 30/70 bands, offline tests) — `5aa7f89`
+- [x] MACD strategy for backtest harness (12/26/9 signal-line cross, offline tests) — this branch
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
