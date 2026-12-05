@@ -1,0 +1,673 @@
+#!/usr/bin/env python3
+"""pumpfun_scanner.py — real-time pump.fun fresh-launch detector and analyzer.
+
+Catches freshly launched pump.fun memecoins the moment they appear (no API
+key required), enriches each launch with DexScreener market data and
+on-chain mint-authority safety checks, scores it with a transparent
+heuristic, and alerts.
+
+Detection sources (--source):
+  portal (default) — PumpPortal WebSocket (wss://pumpportal.fun/api/data,
+    subscribeNewToken). Push-based: new-token events arrive ~1-5 s after
+    the on-chain create, pre-parsed (mint, name, symbol, uri, trader,
+    initialBuy, solAmount, marketCapSol, pool, mayhem flag). Verified live
+    on 2026-12-05. Auto-reconnects with exponential backoff.
+  rpc — fallback: poll getSignaturesForAddress(PUMP_PROGRAM) and decode
+    CreateEvent anchor events from transaction logs. NOTE: the pump.fun
+    program feed runs ~120 sigs/s (mostly bot traffic, ~60% failed txs),
+    so free-RPC polling covers only a small fraction of launches — this
+    mode is a degraded fallback, not a sniper.
+
+Shared pipeline (both sources):
+  1. enrich via DexScreener (price/volume/buys/sells/liquidity/graduation)
+     and RPC getAccountInfo (mintAuthority / freezeAuthority renouncement)
+  2. score + filter + alert (console, JSON, optional Telegram)
+
+Read-only by design: this tool NEVER places orders. Alerts only. Live
+trading stays behind the AGENTS.md §8 gate.
+
+Coverage note: pump.fun launches are detected here. Tokens launched on
+other venues (Axiom, FOMO) have no keyless public feed — Axiom's WS needs
+session-cookie replay and FOMO exposes no API (researched 2026-12-05);
+DexScreener enrichment still covers anything that reaches a DEX.
+
+CreateEvent schema decoded from live mainnet data (pump.fun program
+6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P, anchor event
+"event:CreateEvent", discriminator 1b72a94ddeeb6376):
+
+    u32 name_len, name (utf-8)
+    u32 symbol_len, symbol (utf-8)
+    u32 uri_len, uri (utf-8)
+    Pubkey mint          (32 bytes, ends in "pump" for pump.fun mints)
+    Pubkey bonding_curve (32 bytes)
+    Pubkey trader        (32 bytes, first buyer / creator-of-record)
+    Pubkey creator       (32 bytes, metadata creator)
+    u64  timestamp       (unix seconds)
+    u64  virtual_token_reserves
+    u64  virtual_sol_reserves
+    ... trailing upgrade fields (ignored)
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import binascii
+import json
+import logging
+import struct
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+logger = logging.getLogger("pumpfun_scanner")
+
+# pump.fun bonding-curve program (mainnet + devnet), per pump-public-docs
+PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+CREATE_DISC = bytes.fromhex("1b72a94ddeeb6376")  # sha256("event:CreateEvent")[:8]
+# PublicNode: free, keyless, rate-limit-tolerant (verified 2026-12-05).
+# api.mainnet-beta.solana.com 429s under sustained getTransaction load.
+DEFAULT_RPC = "https://solana-rpc.publicnode.com"
+# PumpPortal WebSocket: keyless push feed of pump.fun token creations
+# (verified live 2026-12-05; ~1-5 s end-to-end latency).
+PORTAL_WS_URL = "wss://pumpportal.fun/api/data"
+SEEN_FILE = Path("data/pumpfun_seen.json")
+SEEN_CAP = 5000
+
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def b58encode(b: bytes) -> str:
+    n = int.from_bytes(b, "big")
+    out = ""
+    while n:
+        n, r = divmod(n, 58)
+        out = B58[r] + out
+    pad = len(b) - len(b.lstrip(b"\0"))
+    return "1" * pad + out
+
+
+# --------------------------------------------------------------------------
+# Pure decoding (offline-testable)
+# --------------------------------------------------------------------------
+
+def _read_u32_string(data: bytes, pos: int) -> tuple[Optional[str], int]:
+    """Read an anchor-style length-prefixed UTF-8 string; None if implausible."""
+    if pos + 4 > len(data):
+        return None, pos
+    (ln,) = struct.unpack_from("<I", data, pos)
+    if ln == 0 or ln > 300 or pos + 4 + ln > len(data):
+        return None, pos
+    raw = data[pos + 4:pos + 4 + ln]
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, pos
+    if not all(32 <= ord(c) < 127 for c in txt):
+        return None, pos
+    return txt, pos + 4 + ln
+
+
+def decode_create_event(payload: bytes) -> Optional[dict]:
+    """Decode a pump.fun CreateEvent from raw log bytes (discriminator included).
+
+    Returns None for non-CreateEvent payloads or malformed data.
+    """
+    if len(payload) < 8 or payload[:8] != CREATE_DISC:
+        return None
+    try:
+        data = payload[8:]
+        pos = 0
+        name, pos = _read_u32_string(data, pos)
+        symbol, pos = _read_u32_string(data, pos)
+        uri, pos = _read_u32_string(data, pos)
+        if name is None or symbol is None or uri is None:
+            return None
+        if pos + 4 * 32 + 3 * 8 > len(data):
+            return None
+        mint = data[pos:pos + 32]
+        bonding_curve = data[pos + 32:pos + 64]
+        trader = data[pos + 64:pos + 96]
+        creator = data[pos + 96:pos + 128]
+        ts, vtr, vsr = struct.unpack_from("<QQQ", data, pos + 128)
+        return {
+            "name": name,
+            "symbol": symbol,
+            "uri": uri,
+            "mint": b58encode(mint),
+            "bonding_curve": b58encode(bonding_curve),
+            "trader": b58encode(trader),
+            "creator": b58encode(creator),
+            "timestamp": ts,
+            "virtual_token_reserves": vtr,
+            "virtual_sol_reserves": vsr,
+        }
+    except (struct.error, IndexError, ValueError):
+        return None
+
+
+def decode_mint_authorities(account_data_b64: str) -> dict:
+    """Decode SPL-mint mintAuthority/freezeAuthority from base64 account data.
+
+    Two layouts are handled:
+
+    * pump.fun extended mint (account data > 82 bytes; verified empirically
+      against live mainnet mints on 2026-12-05, e.g. WEBACKINU):
+        authority@0 (32B, all-zero = None) | u32@32 (observed 0) |
+        supply u64@36 | decimals u8@44 | is_initialized@45 |
+        freeze_authority@46 (32B) | pump.fun metadata extension…
+    * standard SPL Mint (82 bytes; borsh field order):
+        authority@0 (32B) | supply u64@32 | decimals@40 |
+        is_initialized@41 | freeze_authority@42 (32B)
+
+    The mint authority sits at offset 0 in BOTH layouts — that is the
+    primary rug signal (active authority = dev can mint unlimited supply).
+    Returns {"mint_authority": str|None, "freeze_authority": str|None,
+    "decimals": int|None, "layout": "pumpfun"|"standard"|"unknown"}.
+    """
+    try:
+        raw = base64.b64decode(account_data_b64)
+    except Exception:
+        return {"mint_authority": None, "freeze_authority": None,
+                "decimals": None, "layout": "unknown"}
+    zero32 = b"\0" * 32
+    mint_auth = None if raw[0:32] == zero32 else b58encode(raw[0:32])
+    if len(raw) > 82:  # pump.fun extended layout (empirically verified)
+        layout, dec_off, frz = "pumpfun", 44, raw[46:78]
+    elif len(raw) == 82:  # standard SPL Mint
+        layout, dec_off, frz = "standard", 40, raw[42:74]
+    else:
+        return {"mint_authority": mint_auth, "freeze_authority": None,
+                "decimals": None, "layout": "unknown"}
+    freeze_auth = None if frz == zero32 else b58encode(frz)
+    decimals = raw[dec_off] if len(raw) > dec_off else None
+    return {"mint_authority": mint_auth, "freeze_authority": freeze_auth,
+            "decimals": decimals, "layout": layout}
+
+
+# --------------------------------------------------------------------------
+# Scoring (transparent heuristic — not financial advice)
+# --------------------------------------------------------------------------
+
+@dataclass
+class Launch:
+    mint: str
+    name: str
+    symbol: str
+    uri: str
+    creator: str
+    timestamp: int
+    signature: str = ""
+    price_usd: Optional[float] = None
+    volume_usd: float = 0.0
+    buys: int = 0
+    sells: int = 0
+    liquidity_usd: float = 0.0
+    age_min: float = 0.0
+    mint_authority_renounced: Optional[bool] = None
+    freeze_authority_renounced: Optional[bool] = None
+    graduated: bool = False
+    score: float = 0.0
+    flags: list = field(default_factory=list)
+    # portal-feed fields (zero/empty when from the rpc fallback source)
+    sol_amount: float = 0.0        # SOL the creator put in at create time
+    initial_buy: float = 0.0       # initial buy size (token units)
+    market_cap_sol: float = 0.0    # bonding-curve mcap in SOL at create
+    pool: str = "pump"
+    mayhem: bool = False           # pump.fun mayhem (high-risk) mode
+
+
+def portal_event_to_launch(msg: object) -> Optional[Launch]:
+    """Map a PumpPortal subscribeNewToken message to a Launch.
+
+    Returns None for non-create messages, subscription acks, or events
+    without a mint. Pure function — offline-testable.
+    """
+    if not isinstance(msg, dict):
+        return None
+    tx_type = msg.get("txType")
+    if tx_type not in (None, "create"):
+        return None
+    mint = msg.get("mint")
+    if not mint or not isinstance(mint, str):
+        return None
+
+    def _num(key: str) -> float:
+        try:
+            return float(msg.get(key) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    return Launch(
+        mint=mint,
+        name=str(msg.get("name") or "?"),
+        symbol=str(msg.get("symbol") or "?"),
+        uri=str(msg.get("uri") or ""),
+        creator=str(msg.get("traderPublicKey") or ""),
+        timestamp=int(time.time()),
+        signature=str(msg.get("signature") or ""),
+        sol_amount=_num("solAmount"),
+        initial_buy=_num("initialBuy"),
+        market_cap_sol=_num("marketCapSol"),
+        pool=str(msg.get("pool") or "pump"),
+        mayhem=bool(msg.get("is_mayhem_mode")),
+    )
+
+
+def score_launch(l: Launch) -> float:
+    """0-100 heuristic score. Components (documented, no black box):
+      +30 buy pressure (buys > sells, scaled by buy share)
+      +25 volume (log-scaled, full at >= $1,000 24h volume)
+      +20 liquidity/graduation (has DEX liquidity or graduated)
+      +15 safety (mint + freeze authority renounced)
+      +10 freshness (< 5 min old)
+      +5  creator conviction (portal feed: creator bought SOL at create)
+    Mayhem-mode launches get a risk flag (no score change).
+    """
+    s = 0.0
+    total_tx = l.buys + l.sells
+    if total_tx > 0:
+        buy_share = l.buys / total_tx
+        if l.buys > l.sells:
+            s += 30 * min(1.0, buy_share * 1.5)
+    if l.volume_usd > 0:
+        import math
+        s += 25 * min(1.0, math.log10(1 + l.volume_usd) / 3.0)  # full at ~$999
+    if l.liquidity_usd >= 1000 or l.graduated:
+        s += 20
+    elif l.liquidity_usd > 0:
+        s += 10
+    if l.mint_authority_renounced is True:
+        s += 7.5
+    if l.freeze_authority_renounced is True:
+        s += 7.5
+    if l.mint_authority_renounced is False:
+        l.flags.append("mint_authority_active(rug_risk)")
+    if l.freeze_authority_renounced is False:
+        l.flags.append("freeze_authority_active(rug_risk)")
+    if l.age_min <= 5:
+        s += 10
+    if l.sol_amount > 0:
+        s += 5
+    if l.mayhem:
+        l.flags.append("mayhem_mode(high_risk)")
+    return round(min(100.0, s), 1)
+
+
+def passes_filters(l: Launch, max_age_min: float, min_volume_usd: float,
+                   min_buys: int) -> bool:
+    if l.age_min > max_age_min:
+        return False
+    if l.volume_usd < min_volume_usd:
+        return False
+    if l.buys < min_buys:
+        return False
+    return True
+
+
+# --------------------------------------------------------------------------
+# JSON-RPC + enrichment
+# --------------------------------------------------------------------------
+
+class SolanaRPC:
+    def __init__(self, url: str, timeout: int = 25, retries: int = 4):
+        self.url = url
+        self.timeout = timeout
+        self.retries = retries
+
+    def call(self, method: str, params: list):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1,
+                           "method": method, "params": params}).encode()
+        last = None
+        for i in range(self.retries):
+            try:
+                req = urllib.request.Request(
+                    self.url, data=body, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    resp = json.loads(r.read())
+                if "error" in resp:
+                    last = resp["error"]
+                    time.sleep(1.0 * (i + 1))
+                    continue
+                return resp.get("result")
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code == 429:  # rate limited — back off harder
+                    delay = min(2.0 * (2 ** i), 30.0)
+                    logger.warning("RPC 429 on %s; backing off %.0fs",
+                                   method, delay)
+                    time.sleep(delay)
+                    continue
+                time.sleep(1.0 * (i + 1))
+            except Exception as e:  # noqa: BLE001 — network tolerance
+                last = e
+                time.sleep(1.0 * (i + 1))
+        logger.warning("RPC %s failed: %s", method, last)
+        return None
+
+
+def dexscreener_pair(mint: str) -> Optional[dict]:
+    """Best-effort DexScreener pair lookup; None when unavailable."""
+    try:
+        req = urllib.request.Request(
+            f"https://api.dexscreener.com/latest/dex/tokens/{mint}",
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read())
+        pairs = data.get("pairs") or []
+        if not pairs:
+            return None
+        # prefer pumpfun/pumpswap pairs, else highest liquidity
+        def sort_key(p):
+            liq = (p.get("liquidity") or {}).get("usd") or 0
+            return (p.get("dexId") in ("pumpfun", "pumpswap"), liq)
+        return sorted(pairs, key=sort_key, reverse=True)[0]
+    except Exception as e:  # noqa: BLE001
+        logger.debug("dexscreener lookup failed for %s: %s", mint[:8], e)
+        return None
+
+
+def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True) -> Launch:
+    """Attach market data + safety flags. Never raises."""
+    if not do_enrich:
+        return launch
+    pair = dexscreener_pair(launch.mint)
+    if pair:
+        try:
+            launch.price_usd = float(pair.get("priceUsd") or 0) or None
+            launch.volume_usd = float((pair.get("volume") or {}).get("h24") or 0)
+            txns = pair.get("txns") or {}
+            h24 = txns.get("h24") or txns.get("h1") or {}
+            launch.buys = int(h24.get("buys") or 0)
+            launch.sells = int(h24.get("sells") or 0)
+            launch.liquidity_usd = float((pair.get("liquidity") or {}).get("usd") or 0)
+            launch.graduated = any(p.get("dexId") == "pumpswap" for p in [pair])
+        except (TypeError, ValueError):
+            pass
+    acct = rpc.call("getAccountInfo", [launch.mint, {"encoding": "base64"}])
+    try:
+        data_b64 = ((acct or {}).get("value") or {}).get("data", [None])[0]
+        if data_b64:
+            auth = decode_mint_authorities(data_b64)
+            launch.mint_authority_renounced = auth["mint_authority"] is None
+            launch.freeze_authority_renounced = auth["freeze_authority"] is None
+    except (TypeError, IndexError):
+        pass
+    return launch
+
+
+# --------------------------------------------------------------------------
+# Detection loop
+# --------------------------------------------------------------------------
+
+def load_seen(path: Path = SEEN_FILE) -> set:
+    try:
+        return set(json.loads(path.read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def save_seen(seen: set, path: Path = SEEN_FILE) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        keep = list(seen)[-SEEN_CAP:]
+        path.write_text(json.dumps(keep))
+    except OSError as e:
+        logger.warning("could not persist seen set: %s", e)
+
+
+def scan_once(rpc: SolanaRPC, seen: set, limit: int, max_age_min: float,
+              min_volume_usd: float, min_buys: int, do_enrich: bool,
+              program: str = PUMP_PROGRAM) -> list[Launch]:
+    """One detection cycle. Returns launches that passed filters."""
+    sigs = rpc.call("getSignaturesForAddress", [program, {"limit": limit}]) or []
+    results: list[Launch] = []
+    now = time.time()
+    for s in sigs:
+        sig = s.get("signature")
+        if not sig or sig in seen or s.get("err"):
+            continue
+        tx = rpc.call("getTransaction",
+                      [sig, {"maxSupportedTransactionVersion": 1}])
+        seen.add(sig)
+        if not tx or (tx.get("meta") or {}).get("err"):
+            continue
+        for log in (tx.get("meta") or {}).get("logMessages") or []:
+            if not log.startswith("Program data: "):
+                continue
+            try:
+                payload = base64.b64decode(log.split(": ", 1)[1])
+            except (ValueError, binascii.Error):
+                continue
+            ev = decode_create_event(payload)
+            if not ev:
+                continue
+            launch = Launch(
+                mint=ev["mint"], name=ev["name"], symbol=ev["symbol"],
+                uri=ev["uri"], creator=ev["creator"], timestamp=ev["timestamp"],
+                signature=sig,
+            )
+            launch.age_min = round((now - ev["timestamp"]) / 60.0, 1)
+            enrich(launch, rpc, do_enrich)
+            launch.score = score_launch(launch)
+            if passes_filters(launch, max_age_min, min_volume_usd, min_buys):
+                results.append(launch)
+            else:
+                logger.debug("filtered out %s (%s)", ev["symbol"], launch.mint[:8])
+            break  # one CreateEvent per tx max
+    return results
+
+
+def format_launch(l: Launch) -> str:
+    safety = []
+    if l.mint_authority_renounced is True:
+        safety.append("mint:renounced")
+    elif l.mint_authority_renounced is False:
+        safety.append("mint:ACTIVE")
+    if l.freeze_authority_renounced is True:
+        safety.append("freeze:renounced")
+    elif l.freeze_authority_renounced is False:
+        safety.append("freeze:ACTIVE")
+    grad = "GRADUATED" if l.graduated else "bonding"
+    portal = ""
+    if l.market_cap_sol > 0:
+        portal = f" mcap={l.market_cap_sol:.1f}SOL dev={l.sol_amount:.2f}SOL"
+    return (f"[{l.score:5.1f}] {l.symbol:<12} {l.name[:24]:<24} "
+            f"age={l.age_min:>6.1f}m price=${l.price_usd or 0:.10f} "
+            f"vol24h=${l.volume_usd:,.0f} buys={l.buys} sells={l.sells} "
+            f"liq=${l.liquidity_usd:,.0f} {grad} {' '.join(safety) or 'safety:?'}"
+            f"{portal} {l.mint} https://dexscreener.com/solana/{l.mint}")
+
+
+def emit_launch(launch: Launch, seen: set, args) -> None:
+    """Print/JSON/Telegram one scored launch; persist dedupe state."""
+    line = format_launch(launch)
+    if args.json:
+        print(json.dumps(launch.__dict__), flush=True)
+    else:
+        print(line, flush=True)
+    if args.alert:
+        try:
+            from alerts import TelegramAlerter
+            TelegramAlerter().send(line)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("alert failed: %s", e)
+    save_seen(seen)
+
+
+async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
+    """PumpPortal WebSocket runner (primary detection source).
+
+    Push-based new-token events; auto-reconnects with exponential backoff
+    (1 s → 60 s cap) and resubscribes. Enrichment runs in a worker thread
+    so the socket keeps draining. Each launch is emitted immediately
+    (sniper latency) and, when --reanalyze-sec > 0, re-enriched and
+    re-emitted once after that delay so DEX data (volume/buys/liquidity/
+    authorities — DexScreener needs ~30 s to index a brand-new pair)
+    lands in the report. Never raises — the loop lives until --duration
+    elapses or the process is interrupted.
+    """
+    import websockets  # deferred: only needed in portal mode
+
+    deadline = time.time() + args.duration if args.duration > 0 else None
+    backoff = 1.0
+    pending: list = []  # (launch, recheck_at) awaiting delayed re-analysis
+    while True:
+        if deadline and time.time() >= deadline:
+            return
+        try:
+            async with websockets.connect(
+                    args.portal_url, open_timeout=15,
+                    ping_interval=20, ping_timeout=30) as ws:
+                await ws.send(json.dumps({"method": "subscribeNewToken"}))
+                logger.info("pump.fun launch scanner: streaming %s "
+                            "(pumpPortal WS, program %s…)",
+                            args.portal_url, PUMP_PROGRAM[:8])
+                backoff = 1.0
+                while True:
+                    now = time.time()
+                    if deadline and now >= deadline:
+                        return
+                    # delayed re-analysis of already-emitted launches
+                    if pending and now >= pending[0][1]:
+                        due = [p for p in pending if now >= p[1]]
+                        pending = [p for p in pending if now < p[1]]
+                        for launch, _ in due:
+                            try:
+                                await asyncio.to_thread(enrich, launch, rpc, True)
+                            except Exception as e:  # noqa: BLE001
+                                logger.debug("re-enrich failed: %s", e)
+                            launch.score = score_launch(launch)
+                            if args.json:
+                                upd = dict(launch.__dict__)
+                                upd["update"] = True
+                                print(json.dumps(upd), flush=True)
+                            else:
+                                print(f"[update] {format_launch(launch)}",
+                                      flush=True)
+                    wait = 30.0
+                    if deadline:
+                        wait = max(1.0, min(30.0, deadline - now))
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), timeout=wait)
+                    except asyncio.TimeoutError:
+                        continue  # silent server — keep connection alive
+                    try:
+                        msg = json.loads(raw)
+                    except ValueError:
+                        continue
+                    launch = portal_event_to_launch(msg)
+                    if not launch or launch.mint in seen:
+                        continue
+                    seen.add(launch.mint)
+                    if args.enrich:
+                        await asyncio.to_thread(enrich, launch, rpc, True)
+                    launch.score = score_launch(launch)
+                    if not passes_filters(launch, args.max_age_min,
+                                          args.min_volume_usd, args.min_buys):
+                        logger.debug("filtered out %s (%s)",
+                                     launch.symbol, launch.mint[:8])
+                        continue
+                    await asyncio.to_thread(emit_launch, launch, seen, args)
+                    if args.reanalyze_sec > 0:
+                        pending.append((launch, time.time() + args.reanalyze_sec))
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:  # noqa: BLE001 — keep the stream alive
+            logger.warning("portal WS error (%s: %s); reconnecting in %.0fs",
+                           type(e).__name__, e, backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60.0)
+            if deadline and time.time() >= deadline:
+                return
+
+
+def run_poll_loop(args) -> None:
+    """Degraded fallback: poll the program signature feed (--source rpc).
+
+    Coverage is partial by nature (the feed runs ~120 sigs/s, mostly bot
+    traffic); kept for environments where outbound WebSocket is blocked.
+    """
+    rpc = SolanaRPC(args.rpc)
+    seen = load_seen()
+    logger.info("pump.fun launch scanner: polling %s every %ss (program %s…)",
+                args.rpc, args.poll_interval, PUMP_PROGRAM[:8])
+    deadline = time.time() + args.duration if args.duration > 0 else None
+    while True:
+        try:
+            launches = scan_once(rpc, seen, args.limit, args.max_age_min,
+                                 args.min_volume_usd, args.min_buys,
+                                 args.enrich)
+            if launches:
+                save_seen(seen)
+                for l in sorted(launches, key=lambda x: -x.score):
+                    emit_launch(l, seen, args)
+            else:
+                save_seen(seen)
+                logger.debug("no qualifying launches this cycle")
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:  # noqa: BLE001 — keep the loop alive
+            logger.warning("scan cycle error (continuing): %s", e)
+        if deadline and time.time() >= deadline:
+            break
+        time.sleep(args.poll_interval)
+
+
+def run_loop(args) -> None:
+    seen = load_seen()
+    rpc = SolanaRPC(args.rpc)
+    if args.source == "portal":
+        asyncio.run(portal_stream(args, rpc, seen))
+    else:
+        run_poll_loop(args)
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(
+        description="Detect + analyze fresh pump.fun launches (read-only, no orders)")
+    p.add_argument("--rpc", default=DEFAULT_RPC,
+                   help="Solana JSON-RPC URL (default: PublicNode; used for "
+                        "enrichment, and as the feed in --source rpc mode)")
+    p.add_argument("--source", choices=("portal", "rpc"), default="portal",
+                   help="detection source: portal = PumpPortal WebSocket push "
+                        "feed (default, real-time); rpc = poll the program "
+                        "signature feed (degraded fallback, partial coverage)")
+    p.add_argument("--portal-url", default=PORTAL_WS_URL,
+                   help="PumpPortal WebSocket URL (portal source only)")
+    p.add_argument("--reanalyze-sec", type=float, default=45.0,
+                   help="re-enrich + re-report each launch after this many "
+                        "seconds so DEX data lands (0 = disable; portal only)")
+    p.add_argument("--poll-interval", type=float, default=8.0,
+                   help="seconds between signature polls (rpc source only)")
+    p.add_argument("--limit", type=int, default=10,
+                   help="signatures per poll (default 10; keeps free-RPC "
+                        "load low — pump.fun averages ~6 launches/min)")
+    p.add_argument("--max-age-min", type=float, default=30.0,
+                   help="only report launches younger than this (default 30)")
+    p.add_argument("--min-volume-usd", type=float, default=0.0,
+                   help="minimum 24h volume USD filter (default 0 = off)")
+    p.add_argument("--min-buys", type=int, default=0,
+                   help="minimum buy count filter (default 0 = off)")
+    p.add_argument("--no-enrich", dest="enrich", action="store_false",
+                   help="skip DexScreener/mint-authority enrichment")
+    p.add_argument("--alert", action="store_true",
+                   help="send qualifying launches to Telegram (alerts.py config)")
+    p.add_argument("--json", action="store_true", help="JSON output lines")
+    p.add_argument("--duration", type=float, default=0.0,
+                   help="run for N seconds then exit (default 0 = run forever)")
+    p.add_argument("--loop", action="store_true",
+                   help="explicit always-on mode (same as default; kept for symmetry)")
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    run_loop(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
