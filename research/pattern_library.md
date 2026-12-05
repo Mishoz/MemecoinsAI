@@ -106,6 +106,27 @@ do about it. Confidence labels:
 - **Bot action:** for fresh launches, the sniper's liquidity/graduation checks
   partially guard against this (a "move" with no real liquidity is suspect).
 
+## Live Observations (auto-captured by `pattern_watch.py`)
+
+Real-time pattern resolutions accumulated by the continuous chart watcher into
+`data/pattern_outcomes.jsonl`. These are **preliminary data points, not
+conclusions** — each is labeled with its sample size (n). A single observation
+is never quoted as a rule; the section grows as patterns form and resolve.
+
+### LO-1 — BOME/USDT volume spike → no follow-through (2026-12-05, n=1)
+- **What happened:** BOME printed a 3.0σ volume spike (vol_z 3.00 vs the 1.5
+  threshold) while already at +6.06% momentum, price 0.0003865. The watcher
+  opened and tracked the pattern for 2 bars, then it cleared (volume normalized
+  back to vol_z −1.55).
+- **Result:** realised **+0.23%** over the 2 bars; MFE +0.23%, MAE 0.0% (never
+  traded below entry). Momentum decayed +6.06% → +4.17% after the spike faded.
+- **Read:** a lone volume spike produced essentially **no** price follow-through.
+  Consistent with P5 (no reliable pre-pump volume tell) and market_study's
+  volume-lead correlation (−0.017): a spike is not a pump without sustained
+  buying behind it.
+- **Status:** PRELIMINARY, n=1, CEX candle (not a fresh launch). Accumulating —
+  do not generalize from one event.
+
 ---
 
 ## How the patterns fit together
