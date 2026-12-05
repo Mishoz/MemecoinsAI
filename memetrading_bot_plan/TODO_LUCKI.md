@@ -29,6 +29,14 @@
 - [x] Backtest report matrix (reports/BACKTEST_REPORT.md, 3 symbols × 30/90d × 3 strategies) — this branch
 - [x] RSI strategy for backtest harness (Wilder 14, 30/70 bands, offline tests) — `5aa7f89`
 - [x] MACD strategy for backtest harness (12/26/9 signal-line cross, offline tests) — this branch
+- [x] Chunked walk-forward-style validation (`--chunks`, report stability table) — `c5cdd1a`
+- [x] Trades CSV export (`persistence.py --export`) — `1a36666`
+- [x] Multi-exchange scanner (`--exchange all`, Binance+MEXC merge) — `1dc7e5f`
+- [x] Dashboard `--movers` section — `081bddb`
+- [x] Persistence glue: executor records every fill (paper/live) to SQLite — `820b3ce`
+- [x] Sentiment proxy adds 7d sustained-momentum window — `4cf9416`
+- [x] Buy & hold benchmark column (BH %) in backtest report — `54b74ed`
+- Test suite now 134 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
