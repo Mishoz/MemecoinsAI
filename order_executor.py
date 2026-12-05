@@ -27,14 +27,17 @@ logger = logging.getLogger(__name__)
 class OrderExecutor:
     """Executes basic market orders on exchanges (dry-run by default)."""
 
-    def __init__(self, exchanges: Optional[list] = None):
+    def __init__(self, exchanges: Optional[list] = None, store=None):
         """
         Initialize exchange connections from the config registry.
 
         Args:
             exchanges: registry names to initialize (default: all registered)
+            store: optional PersistenceStore; when given, every fill
+                   (paper or live) is recorded as a trade row
         """
         self.exchanges = {}
+        self.store = store
         self._initialize_exchanges(exchanges)
 
     def _initialize_exchanges(self, exchanges: Optional[list] = None):
@@ -93,6 +96,17 @@ class OrderExecutor:
             )
 
             logger.info(f"Order executed successfully: {order['id']} on {exchange}")
+            self._record({
+                'id': order.get('id'),
+                'exchange': exchange,
+                'symbol': symbol,
+                'side': order_side,
+                'amount': order.get('amount', amount),
+                'price': order.get('average') or order.get('price') or 0.0,
+                'cost': order.get('cost') or 0.0,
+                'dry_run': False,
+                'status': order.get('status', 'open'),
+            })
             return order
 
         except Exception as e:
@@ -132,10 +146,25 @@ class OrderExecutor:
                 f"[DRY-RUN] {side} {amount} {symbol} on {exchange} "
                 f"filled at {price} (cost {order['cost']} quote) — simulated, no real order"
             )
+            self._record(order)
             return order
         except Exception as e:
             logger.error(f"Error simulating order on {exchange} {symbol}: {e}")
             return None
+
+    def _record(self, order: Dict) -> None:
+        """
+        Best-effort persistence of a fill; never breaks the order flow.
+
+        Args:
+            order: fill dict (paper or normalized live order)
+        """
+        if self.store is None or not order:
+            return
+        try:
+            self.store.record_trade(order)
+        except Exception as e:
+            logger.error(f"Trade persistence failed (order flow unaffected): {e}")
 
     def close(self):
         """Close all exchange connections."""
@@ -148,7 +177,10 @@ class OrderExecutor:
 
 
 if __name__ == "__main__":
-    executor = OrderExecutor()
+    from persistence import PersistenceStore
+
+    store = PersistenceStore()
+    executor = OrderExecutor(store=store)
 
     try:
         # Example: simulate a buy order for 0.001 BTC on Binance (dry-run, safe).
@@ -159,3 +191,4 @@ if __name__ == "__main__":
         logger.error(f"Error in order executor: {e}")
     finally:
         executor.close()
+        store.close()

@@ -86,3 +86,40 @@ def test_live_smoke_dry_run(executor, reachable_exchange):
     assert order is not None
     assert order['dry_run'] is True
     assert order['price'] > 0
+
+
+def test_paper_fill_persisted_when_store_given():
+    from persistence import PersistenceStore
+
+    store = PersistenceStore(db_url='sqlite://')
+    ex = OrderExecutor(exchanges=['binance'], store=store)
+    try:
+        ex.exchanges['binance'] = StubExchange(last=50000.0)
+        order = ex.execute_market_order('binance', 'BTC/USDT', 'buy', 0.001)
+        assert order is not None
+        trades = store.recent_trades()
+        assert len(trades) == 1
+        assert trades[0]['symbol'] == 'BTC/USDT'
+        assert trades[0]['dry_run'] is True
+        assert trades[0]['order_id'] == order['id']
+    finally:
+        ex.close()
+        store.close()
+
+
+def test_no_store_means_no_persistence(executor):
+    assert executor.store is None
+    executor.exchanges['binance'] = StubExchange()
+    order = executor.execute_market_order('binance', 'BTC/USDT', 'buy', 0.001)
+    assert order is not None  # works fine without a store
+
+
+def test_persistence_failure_does_not_break_order(executor):
+    class BrokenStore:
+        def record_trade(self, order):
+            raise RuntimeError('db down')
+
+    executor.store = BrokenStore()
+    executor.exchanges['binance'] = StubExchange()
+    order = executor.execute_market_order('binance', 'BTC/USDT', 'buy', 0.001)
+    assert order is not None and order['dry_run'] is True
