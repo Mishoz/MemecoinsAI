@@ -19,7 +19,7 @@ Our repository is organized into specialized modules:
 
 ## 🧰 Current Tools (working, dry-run by default)
 - **`sentinel.py`** — one-cycle orchestrator: top movers → sentiment velocity → alerts → rug screen (read-only, never orders); `--loop SECONDS` for repeated cycles, `--min-volume` liquidity filter, `--alert` to push to Telegram.
-- **`backtest.py`** — SMA/RSI/MACD backtests over public OHLCV; `--strategy`, `--chunks BARS` (chunked stability validation), `--report` writes `reports/BACKTEST_REPORT.md` (matrix incl. buy & hold benchmark `BH %` + chunk-stability table).
+- **`backtest.py`** — SMA/RSI/MACD backtests over public OHLCV; `--strategy`, `--chunks BARS` (chunked stability validation), `--vol-sizing` (ATR volatility-targeted entry sizing), `--report` writes `reports/BACKTEST_REPORT.md` (matrix incl. buy & hold benchmark `BH %` + chunk-stability table).
 - **`scanner.py`** — hot tokens: 24h movers + CoinGecko trending; `--exchange all` merges Binance + MEXC movers by base asset; `--min-volume` skips low-liquidity traps; `--alert` to Telegram.
 - **`rug_check.py`** — DexScreener heuristic rug screen (triage input, not a guarantee); `--allowlist` screens every allowlist token.
 - **`dashboard.py`** — terminal dashboard: recorded trades + stats, live allowlist prices (`--tickers`), top movers (`--movers`), recorded ticker snapshots (`--snapshots`).

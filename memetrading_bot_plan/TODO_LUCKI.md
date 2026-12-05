@@ -41,7 +41,9 @@
 - [x] Rug-check `--allowlist` batch mode — `641e982`
 - [x] `sentinel.py` one-cycle orchestrator (movers → sentiment → alerts → rug) — `59ed649`
 - [x] Scanner/sentinel `--min-volume` liquidity filter — `ce04003`, `e0da3cd`
-- Test suite now 171 passing locally; CI green on every push.
+- [x] RiskManager ATR stops + volatility-targeted sizing — `963f5e0`
+- [x] Backtest `--vol-sizing` mode (ATR-sized entries) + NaN ATR guards — `dbf4048`
+- Test suite now 180 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
