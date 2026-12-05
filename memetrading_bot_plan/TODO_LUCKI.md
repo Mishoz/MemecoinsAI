@@ -46,7 +46,8 @@
 - [x] Backtest `--atr-stop MULT` mode (ATR-based stop-loss) — `9a66368`
 - [x] `watcher.py` sniper drop/spike watcher (WS-first, rolling window, cooldown, Telegram) — `9aeb5c5`
 - [x] `pumpfun_scanner.py` real-time pump.fun fresh-launch sniper (PumpPortal WS push ~1-5 s latency + delayed re-analysis; on-chain CreateEvent fallback; dual-layout mint-authority rug checks; transparent scoring) — `c19b8b1`
-- Test suite now 212 passing locally; CI green on every push.
+- [x] `market_study.py` chart-behaviour study (90d OHLCV: pump/dump stats, retrace, volume-lead, BTC corr) + `reports/MEMECOIN_MARKET_STUDY.md`
+- Test suite now 230 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
