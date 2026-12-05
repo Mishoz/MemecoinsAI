@@ -89,7 +89,7 @@ def _mover(symbol, pct, volume=1e6):
 
 
 def test_fetch_top_movers_multi_merges_by_base(monkeypatch):
-    def fake_fetch(name, quote='USDT', limit=10, direction='gainers'):
+    def fake_fetch(name, quote='USDT', limit=10, direction='gainers', min_volume=0.0):
         if name == 'binance':
             return [_mover('BTC/USDT', 5.0), _mover('MEME/USDT', 20.0)]
         return [_mover('MEME/USDT', 65.0), _mover('FLOKI/USDT', 30.0)]
@@ -104,7 +104,7 @@ def test_fetch_top_movers_multi_merges_by_base(monkeypatch):
 
 
 def test_fetch_top_movers_multi_limit_and_losers(monkeypatch):
-    def fake_fetch(name, quote='USDT', limit=10, direction='gainers'):
+    def fake_fetch(name, quote='USDT', limit=10, direction='gainers', min_volume=0.0):
         if name == 'binance':
             return [_mover('AAA/USDT', -5.0), _mover('BBB/USDT', -50.0)]
         return [_mover('BBB/USDT', -8.0), _mover('CCC/USDT', -90.0)]
@@ -129,3 +129,21 @@ def test_format_report_shows_exchange_tag():
                'volume': 5e6, 'exchange': 'mexc'}]
     report = scanner.format_report(movers, [], direction='gainers')
     assert '[mexc]' in report
+
+def test_rank_movers_min_volume_filter():
+    tickers = [
+        {'symbol': 'LOW/USDT', 'last': 1.0, 'percentage': 99.0, 'quoteVolume': 500.0},
+        {'symbol': 'BIG/USDT', 'last': 2.0, 'percentage': 10.0, 'quoteVolume': 5_000_000.0},
+        {'symbol': 'NA/USDT', 'last': 3.0, 'percentage': 50.0, 'quoteVolume': None},
+    ]
+    ranked = scanner.rank_movers(tickers, min_volume=100_000.0)
+    assert [m['symbol'] for m in ranked] == ['BIG/USDT']
+
+
+def test_rank_movers_min_volume_zero_keeps_all():
+    tickers = [
+        {'symbol': 'LOW/USDT', 'last': 1.0, 'percentage': 99.0, 'quoteVolume': 500.0},
+        {'symbol': 'BIG/USDT', 'last': 2.0, 'percentage': 10.0, 'quoteVolume': 5_000_000.0},
+    ]
+    ranked = scanner.rank_movers(tickers, min_volume=0.0)
+    assert len(ranked) == 2

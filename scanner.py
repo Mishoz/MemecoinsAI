@@ -67,7 +67,7 @@ def _pct_change(ticker: Dict) -> Optional[float]:
 
 
 def rank_movers(tickers: List[Dict], quote: str = QUOTE, limit: int = 10,
-                direction: str = 'gainers') -> List[Dict]:
+                direction: str = 'gainers', min_volume: float = 0.0) -> List[Dict]:
     """
     Rank exchange tickers by 24h percent change (pure function, no IO).
 
@@ -77,6 +77,8 @@ def rank_movers(tickers: List[Dict], quote: str = QUOTE, limit: int = 10,
         quote: quote currency to filter on (default USDT)
         limit: how many top movers to return
         direction: 'gainers' (descending) or 'losers' (ascending)
+        min_volume: skip pairs with 24h quote volume below this (0 = no filter);
+            guards against low-liquidity traps showing outsized % moves
 
     Returns:
         List of {'symbol', 'last', 'pct_change', 'volume'} sorted dicts
@@ -92,11 +94,15 @@ def rank_movers(tickers: List[Dict], quote: str = QUOTE, limit: int = 10,
         pct = _pct_change(ticker)
         if pct is None:
             continue
+        volume = ticker.get('quoteVolume')
+        if min_volume > 0:
+            if not isinstance(volume, (int, float)) or volume < min_volume:
+                continue
         ranked.append({
             'symbol': symbol,
             'last': ticker.get('last'),
             'pct_change': pct,
-            'volume': ticker.get('quoteVolume'),
+            'volume': volume,
         })
     ranked.sort(key=lambda item: item['pct_change'],
                 reverse=(direction == 'gainers'))
@@ -104,7 +110,8 @@ def rank_movers(tickers: List[Dict], quote: str = QUOTE, limit: int = 10,
 
 
 def fetch_top_movers(exchange_name: str = 'binance', quote: str = QUOTE,
-                     limit: int = 10, direction: str = 'gainers') -> List[Dict]:
+                     limit: int = 10, direction: str = 'gainers',
+                     min_volume: float = 0.0) -> List[Dict]:
     """
     Fetch 24h ticker statistics and rank the top movers.
 
@@ -113,6 +120,7 @@ def fetch_top_movers(exchange_name: str = 'binance', quote: str = QUOTE,
         quote: quote currency filter
         limit: number of movers to return
         direction: 'gainers' or 'losers'
+        min_volume: skip pairs below this 24h quote volume
 
     Returns:
         Ranked mover list (empty on failure — never raises)
@@ -123,7 +131,8 @@ def fetch_top_movers(exchange_name: str = 'binance', quote: str = QUOTE,
     try:
         tickers = exchange.fetch_tickers()
         movers = rank_movers(list(tickers.values()), quote=quote,
-                             limit=limit, direction=direction)
+                             limit=limit, direction=direction,
+                             min_volume=min_volume)
         logger.info(f"Ranked {len(movers)} {direction} on {exchange_name}")
         return movers
     except Exception as e:
@@ -134,7 +143,8 @@ def fetch_top_movers(exchange_name: str = 'binance', quote: str = QUOTE,
 
 
 def fetch_top_movers_multi(exchange_names: List[str], quote: str = QUOTE,
-                           limit: int = 10, direction: str = 'gainers') -> List[Dict]:
+                           limit: int = 10, direction: str = 'gainers',
+                           min_volume: float = 0.0) -> List[Dict]:
     """
     Fetch movers from several exchanges and merge by base asset.
 
@@ -154,7 +164,8 @@ def fetch_top_movers_multi(exchange_names: List[str], quote: str = QUOTE,
     merged: Dict[str, Dict] = {}
     for name in exchange_names:
         for mover in fetch_top_movers(name, quote=quote, limit=limit * 3,
-                                      direction=direction):
+                                      direction=direction,
+                                      min_volume=min_volume):
             base = mover['symbol'].split('/')[0]
             current = merged.get(base)
             if current is None or abs(mover['pct_change']) > abs(current['pct_change']):
@@ -242,6 +253,9 @@ def main():
     parser.add_argument('--limit', type=int, default=10)
     parser.add_argument('--losers', action='store_true',
                         help='show biggest losers instead of gainers')
+    parser.add_argument('--min-volume', type=float, default=0.0,
+                        help='skip pairs with 24h quote volume below this '
+                             '(guards against low-liquidity traps)')
     parser.add_argument('--alert', action='store_true',
                         help='send the report through the Telegram alerter')
     args = parser.parse_args()
@@ -249,10 +263,12 @@ def main():
     direction = 'losers' if args.losers else 'gainers'
     if args.exchange == 'all':
         movers = fetch_top_movers_multi(get_exchange_names(), quote=args.quote,
-                                        limit=args.limit, direction=direction)
+                                        limit=args.limit, direction=direction,
+                                        min_volume=args.min_volume)
     else:
         movers = fetch_top_movers(args.exchange, quote=args.quote,
-                                  limit=args.limit, direction=direction)
+                                  limit=args.limit, direction=direction,
+                                  min_volume=args.min_volume)
     trending = fetch_trending()
     report = format_report(movers, trending, direction=direction)
     print(report)
