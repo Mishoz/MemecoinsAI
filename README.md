@@ -23,8 +23,8 @@ We operate under a **Leader-Coder** model:
 - **Position Sizing Engine:** Automated risk management based on the "Barbell Model."
 
 ## 📜 Roadmap
-- [ ] Phase 1: Research & Data Source Integration
-- [ ] Phase 2: Social Sentiment Engine MVP
+- [x] Phase 1: Research & Data Source Integration
+- [ ] Phase 2: Social Sentiment Engine MVP (CoinGecko momentum proxy live; true X/Telegram feeds pending)
 - [ ] Phase 3: Smart Money Tracking Module
 - [ ] Phase 4: Automated Risk Management Suite
 - [ ] Phase 5: Full Ecosystem Integration
