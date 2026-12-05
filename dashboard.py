@@ -140,6 +140,35 @@ def render_movers(movers: List[Dict], limit: int = 5) -> str:
     return '\n'.join(lines)
 
 
+def render_snapshots(snapshots: List[Dict], limit: int = 10) -> str:
+    """
+    Render recorded ticker snapshots (from the persistence store).
+
+    Args:
+        snapshots: rows from PersistenceStore.recent_tickers (newest first)
+        limit: max rows to render
+
+    Returns:
+        Section string, or a placeholder when empty
+    """
+    if not snapshots:
+        return ("No ticker snapshots recorded yet. Run the market data "
+                "stream with --record.")
+    lines = [f"=== Recorded snapshots ({min(len(snapshots), limit)}) ==="]
+    for snap in snapshots[:limit]:
+        ts = snap.get('timestamp')
+        if ts is not None and hasattr(ts, 'strftime'):
+            ts_str = ts.strftime('%m-%d %H:%M')
+        else:
+            ts_str = str(ts)
+        vol = snap.get('volume')
+        vol_str = f"{vol:,.0f}" if vol else '-'
+        lines.append(f"{ts_str}  {str(snap.get('exchange')):<9} "
+                     f"{str(snap.get('symbol')):<10} last={snap.get('last')} "
+                     f"vol={vol_str}")
+    return '\n'.join(lines)
+
+
 def main():
     """CLI: print the dashboard."""
     parser = argparse.ArgumentParser(description='MemecoinsAI terminal dashboard')
@@ -149,6 +178,9 @@ def main():
     parser.add_argument('--movers', action='store_true',
                         help='show top 24h movers (merged Binance + MEXC)')
     parser.add_argument('--movers-limit', type=int, default=5)
+    parser.add_argument('--snapshots', action='store_true',
+                        help='show recorded ticker snapshots from SQLite')
+    parser.add_argument('--snapshots-limit', type=int, default=10)
     args = parser.parse_args()
 
     store = PersistenceStore()
@@ -167,6 +199,10 @@ def main():
         print(render_movers(fetch_top_movers_multi(get_exchange_names(),
                                                    limit=args.movers_limit),
                             limit=args.movers_limit))
+    if args.snapshots:
+        print()
+        print(render_snapshots(store.recent_tickers(limit=args.snapshots_limit),
+                               limit=args.snapshots_limit))
     store.close()
 
 

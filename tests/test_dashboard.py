@@ -84,3 +84,34 @@ def test_render_movers_respects_limit():
     text = dashboard.render_movers(movers, limit=3)
     assert 'Top 3 movers' in text
     assert 'TOK5/USDT' not in text
+
+def test_render_snapshots_empty_placeholder():
+    from dashboard import render_snapshots
+    text = render_snapshots([])
+    assert 'No ticker snapshots' in text
+    assert '--record' in text
+
+
+def test_render_snapshots_lists_rows_with_source():
+    from datetime import datetime, timezone
+
+    from dashboard import render_snapshots
+    rows = [
+        {'timestamp': datetime(2026, 12, 5, 18, 40, tzinfo=timezone.utc),
+         'exchange': 'binance', 'symbol': 'BTC/USDT', 'last': 42568.99,
+         'volume': 1234567.0},
+    ]
+    text = render_snapshots(rows)
+    assert 'Recorded snapshots (1)' in text
+    assert 'binance' in text and 'BTC/USDT' in text
+    assert '42568.99' in text
+    assert '1,234,567' in text
+
+
+def test_render_snapshots_respects_limit():
+    from dashboard import render_snapshots
+    rows = [{'timestamp': None, 'exchange': 'x', 'symbol': f'S{i}/USDT',
+             'last': 1.0, 'volume': None} for i in range(5)]
+    text = render_snapshots(rows, limit=2)
+    assert 'Recorded snapshots (2)' in text
+    assert 'S0/USDT' in text and 'S2/USDT' not in text
