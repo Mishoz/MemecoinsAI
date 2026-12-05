@@ -2,10 +2,16 @@
 """
 Market Data Stream for real-time price updates using ccxt.
 Listens to the exchanges in the config registry for ticker updates.
+
+Supports two modes:
+- WebSocket streaming (ccxt.pro watch_ticker) — preferred, push-based.
+- REST polling fallback (fetch_ticker every interval) — used automatically
+  when ccxt.pro is unavailable or the WebSocket connection fails.
 """
+import asyncio
 import logging
 import time
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 
 import config
 from config import build_exchange
@@ -100,6 +106,92 @@ class MarketDataStream:
             logger.error(f"Error in market data stream: {e}")
             raise
 
+    def _build_pro(self, exchange: str):
+        """
+        Build a ccxt.pro instance for a registry exchange (or None).
+
+        Args:
+            exchange: registry key
+
+        Returns:
+            ccxt.pro exchange instance, or None when unavailable
+        """
+        if exchange not in self.exchanges:
+            logger.error(f"Exchange {exchange} not initialized")
+            return None
+        try:
+            import ccxt.pro as ccxt_pro
+        except ImportError:
+            logger.warning("ccxt.pro not installed; WebSocket unavailable")
+            return None
+        base = self.exchanges[exchange]
+        try:
+            return getattr(ccxt_pro, base.id)({'enableRateLimit': True})
+        except Exception as e:
+            logger.error(f"Could not build ccxt.pro instance for {exchange}: {e}")
+            return None
+
+    async def _watch_loop(self, pro, symbol: str,
+                          max_updates: Optional[int],
+                          on_update: Optional[Callable]):
+        """
+        Async WebSocket watch loop (closes `pro` in finally).
+
+        Args:
+            pro: ccxt.pro exchange instance
+            symbol: trading pair
+            max_updates: stop after this many updates (None = forever)
+            on_update: optional callback(ticker_dict) per update
+
+        Returns:
+            Number of updates processed
+        """
+        updates = 0
+        try:
+            while True:
+                ticker = await pro.watch_ticker(symbol)
+                last = ticker.get('last') if isinstance(ticker, dict) else None
+                logger.info(f"WS {symbol} - Last: {last}")
+                if on_update is not None:
+                    on_update(ticker)
+                updates += 1
+                if max_updates is not None and updates >= max_updates:
+                    break
+        finally:
+            await pro.close()
+        return updates
+
+    def watch_ticker_continuously(self, exchange: str, symbol: str,
+                                  max_updates: Optional[int] = None,
+                                  on_update: Optional[Callable] = None):
+        """
+        Stream ticker updates over WebSocket; fall back to REST polling on any
+        failure (missing ccxt.pro, connection errors, etc.).
+
+        Args:
+            exchange: registry key
+            symbol: trading pair
+            max_updates: stop after this many updates (None = run forever)
+            on_update: optional callback invoked with each ticker dict
+        """
+        pro = self._build_pro(exchange)
+        if pro is None:
+            logger.info(f"WebSocket unavailable for {exchange}; using REST polling")
+            return self.fetch_ticker_continuously(exchange, symbol,
+                                                  max_iterations=max_updates)
+        try:
+            updates = asyncio.run(self._watch_loop(pro, symbol, max_updates,
+                                                   on_update))
+            logger.info(f"WebSocket stream for {symbol} finished after "
+                        f"{updates} updates")
+        except KeyboardInterrupt:
+            logger.info("WebSocket stream stopped by user")
+        except Exception as e:
+            logger.error(f"WebSocket stream failed for {exchange} {symbol}: {e}; "
+                         f"falling back to REST polling")
+            return self.fetch_ticker_continuously(exchange, symbol,
+                                                  max_iterations=max_updates)
+
     def close(self):
         """Close all exchange connections."""
         for exchange_name, exchange in self.exchanges.items():
@@ -110,11 +202,28 @@ class MarketDataStream:
                 logger.error(f"Error closing {exchange_name}: {e}")
 
 if __name__ == "__main__":
-    stream = MarketDataStream()
+    import argparse
 
-    # Example usage - fetch BTC/USDT from Binance every 5 seconds
+    parser = argparse.ArgumentParser(description='MemecoinsAI market data stream')
+    parser.add_argument('--exchange', default='binance')
+    parser.add_argument('--symbol', default='BTC/USDT')
+    parser.add_argument('--interval', type=float, default=config.DEFAULT_INTERVAL,
+                        help='REST polling interval (fallback mode)')
+    parser.add_argument('--updates', type=int, default=None,
+                        help='stop after N updates (default: run forever)')
+    parser.add_argument('--poll', action='store_true',
+                        help='force REST polling instead of WebSocket')
+    args = parser.parse_args()
+
+    stream = MarketDataStream()
     try:
-        stream.fetch_ticker_continuously('binance', 'BTC/USDT', 5.0)
+        if args.poll:
+            stream.fetch_ticker_continuously(args.exchange, args.symbol,
+                                             interval=args.interval,
+                                             max_iterations=args.updates)
+        else:
+            stream.watch_ticker_continuously(args.exchange, args.symbol,
+                                             max_updates=args.updates)
     except Exception as e:
         logger.error(f"Failed to run market data stream: {e}")
     finally:

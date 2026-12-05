@@ -201,6 +201,69 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
     return {'equity_curve': equity_curve, 'trades': trades, 'metrics': metrics}
 
 
+def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
+                      slow: int = 21, equity: float = 1000.0,
+                      symbols: tuple = ('BTC/USDT', 'ETH/USDT', 'DOGE/USDT'),
+                      days_list: tuple = (30, 90)) -> str:
+    """
+    Run the backtest matrix and write a markdown report (P2 gate deliverable).
+
+    Args:
+        path: output markdown file path
+        exchange: registry key for data
+        fast/slow: SMA windows
+        equity: starting equity per run
+        symbols: pairs to test
+        days_list: history windows in days
+
+    Returns:
+        The path written
+    """
+    import os
+    from datetime import date
+    lines = [
+        '# Backtest Report (dry-run simulation)',
+        '',
+        f'Generated: {date.today().isoformat()} | strategy: SMA {fast}/{slow} '
+        f'crossover | data: {exchange} 1h OHLCV (public) | fees: '
+        f'{DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
+        '',
+        'NO real orders are placed. This is a simulation for review only — '
+        'live trading additionally requires human approval (AGENTS.md §8).',
+        '',
+        '| Symbol | Days | Final equity | Return % | Max DD % | Trades | Wins | DD breached |',
+        '|--------|------|--------------|----------|---------|--------|------|-------------|',
+    ]
+    for symbol in symbols:
+        for days in days_list:
+            df = fetch_ohlcv(exchange, symbol, days=days)
+            if df is None or df.empty:
+                lines.append(f'| {symbol} | {days} | — | no data | — | — | — | — |')
+                continue
+            df = add_signals(df, fast=fast, slow=slow)
+            metrics = run_backtest(df, starting_equity=equity)['metrics']
+            lines.append(
+                f"| {symbol} | {days} | {metrics['final_equity']} | "
+                f"{metrics['total_return_pct']} | {metrics['max_drawdown_pct']} | "
+                f"{metrics['n_trades']} | {metrics['n_wins']} | "
+                f"{metrics['drawdown_breached']} |"
+            )
+    lines += [
+        '',
+        '## Notes',
+        '- Fills at next bar open (no lookahead); intrabar SL/TP use bar '
+        'low/high with stop-loss checked first (conservative).',
+        '- Position sizing: RiskManager max_position_pct of current equity; '
+        'stops/targets/drawdown per config.RISK_LIMITS.',
+        '- Results are heuristic evidence for review, not a profitability claim.',
+    ]
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write('\n'.join(lines) + '\n')
+    logger.info(f"Backtest report written to {path}")
+    return path
+
+
 def main():
     """CLI: fetch candles, run the backtest, print a report."""
     parser = argparse.ArgumentParser(description='MemecoinsAI momentum backtest')
@@ -212,7 +275,16 @@ def main():
     parser.add_argument('--equity', type=float, default=1000.0)
     parser.add_argument('--save', action='store_true',
                         help='record simulated trades into the persistence store')
+    parser.add_argument('--report', metavar='PATH', nargs='?',
+                        const='reports/BACKTEST_REPORT.md', default=None,
+                        help='write the multi-symbol markdown report matrix '
+                             'to PATH (default reports/BACKTEST_REPORT.md)')
     args = parser.parse_args()
+
+    if args.report:
+        build_report_file(args.report, exchange=args.exchange, fast=args.fast,
+                          slow=args.slow, equity=args.equity)
+        return
 
     df = fetch_ohlcv(args.exchange, args.symbol, days=args.days)
     if df is None or df.empty:

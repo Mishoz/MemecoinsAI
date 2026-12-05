@@ -25,11 +25,13 @@
 - [x] P3: Hot-token scanner (Binance 24h movers + CoinGecko trending) — `9399ea2`
 - [x] P3: Terminal dashboard (trades, stats, live allowlist prices) — `9399ea2`
 - [x] P3: Rug-check MVP (DexScreener heuristics; triage input, not a guarantee) — `9399ea2`
+- [x] WebSocket streaming (ccxt.pro watch_ticker with REST-polling fallback) — this branch
+- [x] Backtest report matrix (reports/BACKTEST_REPORT.md, 3 symbols × 30/90d) — this branch
 
 ### Still open
-- [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — BLOCKED pending explicit
-      user consent (protected agent-instruction file).
+- [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
+      protected-file consent gate (approval prompt timed out); corrections flagged in
+      PR #2 body instead.
 - [ ] Live trading: forbidden until risk module + backtest report reviewed and humans
       (Maloneam / Hristo Botev) approve (AGENTS.md §8).
 - [ ] True X/Telegram sentiment feeds (Phase 2, needs API access decisions).
-- [ ] WebSocket streaming (currently REST polling).

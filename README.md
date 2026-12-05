@@ -22,6 +22,16 @@ We operate under a **Leader-Coder** model:
 - **Multi-Chain Arbitrage:** Cross-chain liquidity analysis and automated trade routing.
 - **Position Sizing Engine:** Automated risk management based on the "Barbell Model."
 
+## 🧰 Current Tools (working, dry-run by default)
+- **`backtest.py`** — SMA-crossover backtest over public OHLCV; `--report` writes `reports/BACKTEST_REPORT.md`.
+- **`scanner.py`** — hot tokens: Binance 24h movers + CoinGecko trending; `--alert` to Telegram.
+- **`rug_check.py`** — DexScreener heuristic rug screen (triage input, not a guarantee).
+- **`dashboard.py`** — terminal dashboard: recorded trades, stats, live allowlist prices (`--tickers`).
+- **`sentiment_analysis.py`** — CoinGecko momentum proxy with velocity alerts.
+- **`alerts.py`** — Telegram Bot API (log-only mode when unconfigured).
+- **`market_data_stream.py`** — WebSocket streaming (ccxt.pro) with REST-polling fallback.
+- **`order_executor.py`** — DRY-RUN by default; paper fills at ticker price; live requires explicit opt-in.
+
 ## 📜 Roadmap
 - [x] Phase 1: Research & Data Source Integration
 - [ ] Phase 2: Social Sentiment Engine MVP (CoinGecko momentum proxy live; true X/Telegram feeds pending)
