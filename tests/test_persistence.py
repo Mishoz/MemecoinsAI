@@ -67,3 +67,33 @@ def test_paper_trade_flagged(store):
     trades = store.recent_trades()
     flags = sorted(t['dry_run'] for t in trades)
     assert flags == [False, True]
+
+
+def test_export_trades_csv(store, tmp_path):
+    store.record_trade(_order())
+    store.record_trade(_order(symbol='DOGE/USDT', side='sell'))
+    out = tmp_path / 'sub' / 'trades.csv'
+    count = store.export_trades_csv(str(out))
+    assert count == 2
+    lines = out.read_text(encoding='utf-8').strip().splitlines()
+    assert lines[0].startswith('id,timestamp,exchange,symbol')
+    assert len(lines) == 3  # header + 2 rows
+    # Newest first: DOGE sell was recorded last.
+    assert 'DOGE/USDT' in lines[1]
+
+
+def test_export_trades_csv_limit_and_symbol(store, tmp_path):
+    store.record_trade(_order())
+    store.record_trade(_order(symbol='DOGE/USDT'))
+    store.record_trade(_order(symbol='DOGE/USDT', side='sell'))
+    out = tmp_path / 'trades.csv'
+    count = store.export_trades_csv(str(out), limit=1, symbol='DOGE/USDT')
+    assert count == 1
+    assert 'DOGE/USDT' in out.read_text(encoding='utf-8')
+
+
+def test_export_empty_store_creates_header_only(store, tmp_path):
+    out = tmp_path / 'empty.csv'
+    assert store.export_trades_csv(str(out)) == 0
+    lines = out.read_text(encoding='utf-8').strip().splitlines()
+    assert len(lines) == 1  # header only

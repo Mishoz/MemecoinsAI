@@ -201,6 +201,33 @@ class PersistenceStore:
                     for s in query.order_by(TickerSnapshot.id.desc())
                     .limit(limit).all()]
 
+    def export_trades_csv(self, path: str, limit: Optional[int] = None,
+                          symbol: Optional[str] = None) -> int:
+        """
+        Write trades to a CSV file (newest first).
+
+        Args:
+            path: output CSV path (parent dirs created as needed)
+            limit: max rows (None = all)
+            symbol: optional symbol filter
+
+        Returns:
+            Number of rows written (excluding the header)
+        """
+        import csv
+        trades = self.recent_trades(limit=limit if limit is not None else 10**9,
+                                    symbol=symbol)
+        fieldnames = ['id', 'timestamp', 'exchange', 'symbol', 'side',
+                      'amount', 'price', 'cost', 'dry_run', 'order_id', 'status']
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        with open(path, 'w', newline='', encoding='utf-8') as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            for trade in trades:
+                writer.writerow({k: trade.get(k) for k in fieldnames})
+        logger.info(f"Exported {len(trades)} trades to {path}")
+        return len(trades)
+
     def close(self) -> None:
         """Dispose of the engine connection pool."""
         self.engine.dispose()
@@ -208,9 +235,24 @@ class PersistenceStore:
 
 
 if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description='MemecoinsAI persistence tools')
+    parser.add_argument('--export', metavar='PATH', nargs='?',
+                        const='data/trades_export.csv', default=None,
+                        help='export trades to CSV (default data/trades_export.csv)')
+    parser.add_argument('--limit', type=int, default=None)
+    parser.add_argument('--symbol', default=None)
+    args = parser.parse_args()
+
     store = PersistenceStore()
-    trades = store.recent_trades(limit=5)
-    print(f"Recent trades: {len(trades)}")
-    for t in trades:
-        print(t)
+    if args.export:
+        count = store.export_trades_csv(args.export, limit=args.limit,
+                                        symbol=args.symbol)
+        print(f"Exported {count} trades to {args.export}")
+    else:
+        trades = store.recent_trades(limit=5)
+        print(f"Recent trades: {len(trades)}")
+        for t in trades:
+            print(t)
     store.close()
