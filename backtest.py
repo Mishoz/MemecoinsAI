@@ -372,8 +372,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         'NO real orders are placed. This is a simulation for review only — '
         'live trading additionally requires human approval (AGENTS.md §8).',
         '',
-        '| Strategy | Symbol | Days | Final equity | Return % | Max DD % | Trades | Wins | DD breached |',
-        '|----------|--------|------|--------------|----------|---------|--------|------|-------------|',
+        '| Strategy | Symbol | Days | Final equity | Return % | BH % | Max DD % | Trades | Wins | DD breached |',
+        '|----------|--------|------|--------------|----------|------|---------|--------|------|-------------|',
     ]
     strategies = [
         ('SMA', dict(strategy='sma', fast=fast, slow=slow)),
@@ -387,14 +387,20 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
             if df is None or df.empty:
                 for label, _ in strategies:
                     lines.append(f'| {label} | {symbol} | {days} | — | no data '
-                                 f'| — | — | — | — |')
+                                 f'| — | — | — | — | — |')
                 continue
+            # Buy & hold benchmark over the same window (first open -> last close).
+            first_open = float(df['open'].iloc[0])
+            last_close = float(df['close'].iloc[-1])
+            bh_pct = round((last_close - first_open) / first_open * 100.0, 4) \
+                if first_open else 0.0
             for label, params in strategies:
                 sig_df = build_signals(df, **params)
                 metrics = run_backtest(sig_df, starting_equity=equity)['metrics']
                 lines.append(
                     f"| {label} | {symbol} | {days} | {metrics['final_equity']} | "
-                    f"{metrics['total_return_pct']} | {metrics['max_drawdown_pct']} | "
+                    f"{metrics['total_return_pct']} | {bh_pct} | "
+                    f"{metrics['max_drawdown_pct']} | "
                     f"{metrics['n_trades']} | {metrics['n_wins']} | "
                     f"{metrics['drawdown_breached']} |"
                 )
@@ -432,6 +438,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         'stops/targets/drawdown per config.RISK_LIMITS.',
         '- Chunk Stability: independent per-window runs (equity resets each '
         'chunk); positive-chunk count is the key robustness signal.',
+        '- BH %: buy & hold benchmark over the same window (first open to last '
+        'close, no fees) — context for whether the strategy beats passive holding.',
         '- Results are heuristic evidence for review, not a profitability claim.',
     ]
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
