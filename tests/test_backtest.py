@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from backtest import (add_macd_signals, add_rsi_signals, add_signals,
-                      build_signals, run_backtest)
+                      build_signals, run_backtest, run_chunked_backtest)
 from risk import RiskManager
 
 LIMITS = {
@@ -188,3 +188,45 @@ def test_build_signals_dispatch():
     build_signals(df, strategy='macd', period=14)
     with pytest.raises(ValueError):
         build_signals(df, strategy='bollinger')
+
+
+# --- Chunked (walk-forward style) validation ---
+
+def test_chunked_backtest_splits_and_summarizes(rm):
+    df = _flat_with_signal(signal_bar=None, n=30)
+    result = run_chunked_backtest(df, risk=rm, chunk_hours=10)
+    assert result['summary']['n_chunks'] == 3
+    assert len(result['chunks']) == 3
+    # No signals anywhere -> flat equity, zero returns everywhere.
+    assert result['summary']['n_positive_chunks'] == 0
+    assert result['summary']['mean_return_pct'] == 0.0
+
+
+def test_chunked_includes_short_tail(rm):
+    df = _flat_with_signal(signal_bar=None, n=25)
+    result = run_chunked_backtest(df, risk=rm, chunk_hours=10)
+    # Chunks of 10 + 10 + 5 bars; the 5-bar tail is still >= 2 bars.
+    assert result['summary']['n_chunks'] == 3
+
+
+def test_chunked_skips_tiny_tail(rm):
+    df = _flat_with_signal(signal_bar=None, n=21)
+    result = run_chunked_backtest(df, risk=rm, chunk_hours=10)
+    # Tail of 1 bar is too short to trade -> dropped.
+    assert result['summary']['n_chunks'] == 2
+
+
+def test_chunked_summary_stats(rm):
+    prices = [100.0 - i for i in range(20)]  # declining -> losing trade
+    df = _df(prices)
+    df['signal'] = float('nan')
+    df.loc[0, 'signal'] = 1.0   # buy in chunk 1
+    df.loc[5, 'signal'] = 0.0   # exit in chunk 1
+    result = run_chunked_backtest(df, risk=rm, chunk_hours=10)
+    summary = result['summary']
+    returns = [c['total_return_pct'] for c in result['chunks']]
+    assert summary['n_chunks'] == 2
+    assert summary['mean_return_pct'] == pytest.approx(sum(returns) / 2)
+    assert summary['worst_return_pct'] == min(returns)
+    assert summary['best_return_pct'] == max(returns)
+    assert returns[0] < 0  # the decline costs money after fees

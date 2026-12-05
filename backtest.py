@@ -296,6 +296,50 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
     return {'equity_curve': equity_curve, 'trades': trades, 'metrics': metrics}
 
 
+def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
+                         starting_equity: float = 1000.0,
+                         fee_pct: float = DEFAULT_FEE_PCT,
+                         chunk_hours: int = 168) -> Dict:
+    """
+    Split candles into fixed-size time chunks and backtest each independently
+    (equity resets per chunk). Reveals strategy stability across market
+    regimes instead of one cumulative curve.
+
+    Signals must already be on `df` (causal — computed on the full series,
+    no lookahead introduced by the split).
+
+    Args:
+        df: dataframe with a signal column
+        risk: RiskManager instance (default: config limits)
+        starting_equity: equity reset at the start of each chunk
+        fee_pct: fee fraction per leg
+        chunk_hours: chunk size in bars (1h timeframe default)
+
+    Returns:
+        dict: {'chunks': [per-chunk metrics dicts], 'summary': {...}}
+    """
+    chunks: List[Dict] = []
+    n = len(df)
+    start = 0
+    while start < n:
+        piece = df.iloc[start:start + chunk_hours]
+        if len(piece) >= 2:
+            result = run_backtest(piece, risk=risk,
+                                  starting_equity=starting_equity,
+                                  fee_pct=fee_pct)
+            chunks.append(result['metrics'])
+        start += chunk_hours
+    returns = [c['total_return_pct'] for c in chunks]
+    summary = {
+        'n_chunks': len(chunks),
+        'n_positive_chunks': sum(1 for r in returns if r > 0),
+        'mean_return_pct': round(sum(returns) / len(returns), 4) if returns else 0.0,
+        'best_return_pct': max(returns) if returns else 0.0,
+        'worst_return_pct': min(returns) if returns else 0.0,
+    }
+    return {'chunks': chunks, 'summary': summary}
+
+
 def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
                       slow: int = 21, equity: float = 1000.0,
                       symbols: tuple = ('BTC/USDT', 'ETH/USDT', 'DOGE/USDT'),
@@ -381,6 +425,9 @@ def main():
     parser.add_argument('--strategy', choices=['sma', 'rsi', 'macd'], default='sma',
                         help='signal strategy (default: sma)')
     parser.add_argument('--equity', type=float, default=1000.0)
+    parser.add_argument('--chunks', type=int, default=None, metavar='BARS',
+                        help='run chunked validation with BARS-sized windows '
+                             '(e.g. 168 = weekly) instead of one cumulative run')
     parser.add_argument('--save', action='store_true',
                         help='record simulated trades into the persistence store')
     parser.add_argument('--report', metavar='PATH', nargs='?',
@@ -399,6 +446,18 @@ def main():
         logger.error("No OHLCV data; aborting")
         return
     df = build_signals(df, strategy=args.strategy, fast=args.fast, slow=args.slow)
+
+    if args.chunks:
+        result = run_chunked_backtest(df, starting_equity=args.equity,
+                                      chunk_hours=args.chunks)
+        print(f"\n=== Chunked backtest: {args.symbol} on {args.exchange} "
+              f"({args.days}d, {args.strategy.upper()}, {args.chunks}-bar chunks) ===")
+        for i, metrics in enumerate(result['chunks'], start=1):
+            print(f"chunk {i}: return {metrics['total_return_pct']}% "
+                  f"dd {metrics['max_drawdown_pct']}% trades {metrics['n_trades']}")
+        print(f"summary: {result['summary']}")
+        return
+
     result = run_backtest(df, starting_equity=args.equity)
 
     print(f"\n=== Backtest report: {args.symbol} on {args.exchange} "
