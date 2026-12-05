@@ -62,3 +62,53 @@ def test_live_smoke_stream_one_poll(stream, reachable_exchange):
         pytest.skip('no public exchange API reachable from this environment')
     stream.fetch_ticker_continuously(reachable_exchange, 'BTC/USDT',
                                      interval=0.0, max_iterations=1)
+
+class FakeStore:
+    """Records snapshot calls; optionally raises to simulate DB failure."""
+
+    def __init__(self, fail=False):
+        self.snapshots = []
+        self.fail = fail
+
+    def record_ticker(self, exchange, symbol, ticker):
+        if self.fail:
+            raise RuntimeError('db down')
+        self.snapshots.append((exchange, symbol, ticker['last']))
+
+
+def test_snapshots_recorded_when_store_given(stream):
+    store = FakeStore()
+    stream.store = store
+    stream.snapshot_interval = 0.0
+    stream.exchanges['binance'] = StubExchange(last=50.0)
+    stream.fetch_ticker_continuously('binance', 'BTC/USDT',
+                                     interval=0.0, max_iterations=3)
+    assert len(store.snapshots) == 3
+    assert store.snapshots[0] == ('binance', 'BTC/USDT', 50.0)
+
+
+def test_snapshots_throttled_by_interval(stream):
+    store = FakeStore()
+    stream.store = store
+    stream.snapshot_interval = 9999.0  # everything after the first is throttled
+    stream.exchanges['binance'] = StubExchange()
+    stream.fetch_ticker_continuously('binance', 'BTC/USDT',
+                                     interval=0.0, max_iterations=3)
+    assert len(store.snapshots) == 1
+
+
+def test_no_store_means_no_recording(stream):
+    assert stream.store is None
+    stream.exchanges['binance'] = StubExchange()
+    stream.fetch_ticker_continuously('binance', 'BTC/USDT',
+                                     interval=0.0, max_iterations=2)
+
+
+def test_snapshot_failure_does_not_break_stream(stream):
+    store = FakeStore(fail=True)
+    stream.store = store
+    stream.snapshot_interval = 0.0
+    stream.exchanges['binance'] = StubExchange()
+    stream.fetch_ticker_continuously('binance', 'BTC/USDT',
+                                     interval=0.0, max_iterations=2)
+    assert store.snapshots == []  # nothing recorded, but the stream completed

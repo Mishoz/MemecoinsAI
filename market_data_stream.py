@@ -26,10 +26,37 @@ logger = logging.getLogger(__name__)
 class MarketDataStream:
     """Streams market data from the registered exchanges."""
 
-    def __init__(self):
-        """Initialize exchange connections from the config registry."""
+    def __init__(self, store=None, snapshot_interval: float = 300.0):
+        """Initialize exchange connections from the config registry.
+
+        Args:
+            store: optional PersistenceStore; when given, ticker updates are
+                recorded as snapshots, throttled to one per (exchange, symbol)
+                every `snapshot_interval` seconds (best-effort).
+            snapshot_interval: minimum seconds between recorded snapshots.
+        """
         self.exchanges = {}
+        self.store = store
+        self.snapshot_interval = snapshot_interval
+        self._last_snapshot: Dict[tuple, float] = {}
         self._initialize_exchanges()
+
+    def _maybe_record_snapshot(self, exchange: str, symbol: str,
+                               ticker: Optional[Dict]):
+        """Best-effort throttled snapshot persistence; never breaks streaming."""
+        if self.store is None or not isinstance(ticker, dict):
+            return
+        key = (exchange, symbol)
+        now = time.monotonic()
+        last = self._last_snapshot.get(key)
+        if last is not None and (now - last) < self.snapshot_interval:
+            return
+        self._last_snapshot[key] = now
+        try:
+            self.store.record_ticker(exchange, symbol, ticker)
+        except Exception as e:
+            logger.warning(f"Ticker snapshot persistence failed (streaming "
+                           f"unaffected): {e}")
 
     def _initialize_exchanges(self):
         """Initialize exchange connectors from the config registry."""
@@ -94,6 +121,7 @@ class MarketDataStream:
             iterations = 0
             while True:
                 ticker = self.fetch_ticker(exchange, symbol)
+                self._maybe_record_snapshot(exchange, symbol, ticker)
                 iterations += 1
                 if max_iterations is not None and iterations >= max_iterations:
                     logger.info(f"Market data stream for {symbol} finished after {iterations} polls")
@@ -133,7 +161,8 @@ class MarketDataStream:
 
     async def _watch_loop(self, pro, symbol: str,
                           max_updates: Optional[int],
-                          on_update: Optional[Callable]):
+                          on_update: Optional[Callable],
+                          exchange: Optional[str] = None):
         """
         Async WebSocket watch loop (closes `pro` in finally).
 
@@ -142,6 +171,7 @@ class MarketDataStream:
             symbol: trading pair
             max_updates: stop after this many updates (None = forever)
             on_update: optional callback(ticker_dict) per update
+            exchange: registry key (for throttled snapshot recording)
 
         Returns:
             Number of updates processed
@@ -152,6 +182,8 @@ class MarketDataStream:
                 ticker = await pro.watch_ticker(symbol)
                 last = ticker.get('last') if isinstance(ticker, dict) else None
                 logger.info(f"WS {symbol} - Last: {last}")
+                if exchange is not None:
+                    self._maybe_record_snapshot(exchange, symbol, ticker)
                 if on_update is not None:
                     on_update(ticker)
                 updates += 1
@@ -181,7 +213,7 @@ class MarketDataStream:
                                                   max_iterations=max_updates)
         try:
             updates = asyncio.run(self._watch_loop(pro, symbol, max_updates,
-                                                   on_update))
+                                                   on_update, exchange))
             logger.info(f"WebSocket stream for {symbol} finished after "
                         f"{updates} updates")
         except KeyboardInterrupt:
@@ -213,9 +245,18 @@ if __name__ == "__main__":
                         help='stop after N updates (default: run forever)')
     parser.add_argument('--poll', action='store_true',
                         help='force REST polling instead of WebSocket')
+    parser.add_argument('--record', action='store_true',
+                        help='persist ticker snapshots to SQLite (throttled)')
+    parser.add_argument('--record-interval', type=float, default=300.0,
+                        help='min seconds between recorded snapshots per pair')
     args = parser.parse_args()
 
-    stream = MarketDataStream()
+    store = None
+    if args.record:
+        from persistence import PersistenceStore
+        store = PersistenceStore()
+    stream = MarketDataStream(store=store,
+                              snapshot_interval=args.record_interval)
     try:
         if args.poll:
             stream.fetch_ticker_continuously(args.exchange, args.symbol,

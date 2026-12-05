@@ -79,3 +79,21 @@ def test_fallback_to_polling_when_watch_fails(monkeypatch):
 def test_build_pro_unknown_exchange_returns_none():
     stream = _stream()
     assert stream._build_pro('nope') is None
+
+def test_watch_loop_records_snapshots_when_store_given():
+    stream = _stream()
+    recorded = []
+
+    class RecStore:
+        def record_ticker(self, exchange, symbol, ticker):
+            recorded.append((exchange, symbol, ticker['last']))
+
+    stream.store = RecStore()
+    stream.snapshot_interval = 0.0
+    stream._last_snapshot = {}
+    pro = FakePro()
+    updates = asyncio.run(stream._watch_loop(pro, 'BTC/USDT', 2, None,
+                                             'binance'))
+    assert updates == 2
+    assert len(recorded) == 2
+    assert recorded[0] == ('binance', 'BTC/USDT', 101.0)
