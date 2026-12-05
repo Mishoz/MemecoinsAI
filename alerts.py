@@ -142,6 +142,13 @@ class TelegramAlerter:
 
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(
+        description='MemecoinsAI Telegram alerting (smoke test; log-only '
+                    'when unconfigured)')
+    parser.add_argument('--message',
+                        default='MemecoinsAI alerting module smoke test')
+    args = parser.parse_args()
     alerter = TelegramAlerter()
-    alerter.send("MemecoinsAI alerting module smoke test")
+    alerter.send(args.message)
     print(f"Configured: {alerter.configured}, outbox: {len(alerter.outbox)}")

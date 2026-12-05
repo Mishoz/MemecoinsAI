@@ -177,14 +177,27 @@ class OrderExecutor:
 
 
 if __name__ == "__main__":
+    import argparse
+
     from persistence import PersistenceStore
+
+    parser = argparse.ArgumentParser(
+        description='MemecoinsAI order executor (DRY-RUN by default; live '
+                    'requires explicit opt-in per AGENTS.md §8)')
+    parser.add_argument('--exchange', default='binance',
+                        help='registry exchange key')
+    parser.add_argument('--symbol', default='BTC/USDT')
+    parser.add_argument('--side', choices=['buy', 'sell'], default='buy')
+    parser.add_argument('--amount', type=float, default=0.001)
+    args = parser.parse_args()
 
     store = PersistenceStore()
     executor = OrderExecutor(store=store)
 
     try:
-        # Example: simulate a buy order for 0.001 BTC on Binance (dry-run, safe).
-        order = executor.execute_market_order('binance', 'BTC/USDT', 'buy', 0.001)
+        # Simulated (paper) order at the public ticker price — dry-run safe.
+        order = executor.execute_market_order(args.exchange, args.symbol,
+                                              args.side, args.amount)
         print(f"Order result: {order}")
 
     except Exception as e:
