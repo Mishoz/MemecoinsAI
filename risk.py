@@ -54,7 +54,7 @@ class RiskManager:
         Returns:
             Stop-loss price (fallback: fixed-percentage stop when ATR is unusable)
         """
-        if atr is None or atr <= 0 or entry_price <= 0:
+        if atr is None or atr != atr or atr <= 0 or entry_price <= 0:
             return self.stop_loss_price(entry_price)
         return entry_price - atr_mult * atr
 
@@ -80,7 +80,8 @@ class RiskManager:
             Position size in quote currency (never above the cap)
         """
         cap = self.position_size(equity)
-        if entry_price <= 0 or atr is None or atr <= 0 or target_atr_pct <= 0:
+        if (entry_price <= 0 or atr is None or atr != atr or atr <= 0
+                or target_atr_pct <= 0):
             return cap
         current_atr_pct = atr / entry_price
         if current_atr_pct <= target_atr_pct:

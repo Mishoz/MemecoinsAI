@@ -199,9 +199,35 @@ def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataF
     raise ValueError(f"Unknown strategy: {strategy}")
 
 
+def add_atr(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
+    """
+    Add an 'atr' column: simple rolling mean of the True Range.
+
+    True Range = max(high - low, |high - prev_close|, |low - prev_close|).
+    Warmup bars get NaN (no position should be sized on them).
+
+    Args:
+        df: OHLCV dataframe with high/low/close columns
+        period: rolling window length
+
+    Returns:
+        Copy of df with an added 'atr' column
+    """
+    prev_close = df['close'].shift(1)
+    true_range = pd.concat([
+        df['high'] - df['low'],
+        (df['high'] - prev_close).abs(),
+        (df['low'] - prev_close).abs(),
+    ], axis=1).max(axis=1)
+    out = df.copy()
+    out['atr'] = true_range.rolling(period).mean()
+    return out
+
+
 def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                  starting_equity: float = 1000.0,
-                 fee_pct: float = DEFAULT_FEE_PCT) -> Dict:
+                 fee_pct: float = DEFAULT_FEE_PCT,
+                 vol_sizing: bool = False) -> Dict:
     """
     Simulate a signal-driven strategy over an OHLCV dataframe (see
     add_signals / add_rsi_signals / add_macd_signals for signal sources).
@@ -218,6 +244,8 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         risk: RiskManager instance (default: config limits)
         starting_equity: initial quote-currency equity
         fee_pct: fee fraction per leg (e.g. 0.001 = 0.1%)
+        vol_sizing: size entries with RiskManager.volatility_adjusted_size
+            (ATR computed on the fly when the df lacks an 'atr' column)
 
     Returns:
         dict: equity_curve, trades, and metrics (final_equity,
@@ -225,6 +253,8 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
     """
     if risk is None:
         risk = RiskManager()
+    if vol_sizing and 'atr' not in df.columns:
+        df = add_atr(df)
     equity = starting_equity
     equity_curve: List[float] = [equity]
     trades: List[Dict] = []
@@ -261,7 +291,11 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         signal = bar.get('signal')
         if signal == 1.0 and position is None:
             entry_price = nxt['open']
-            size_quote = min(risk.position_size(equity), equity)
+            if vol_sizing:
+                size_quote = min(risk.volatility_adjusted_size(
+                    equity, entry_price, bar.get('atr')), equity)
+            else:
+                size_quote = min(risk.position_size(equity), equity)
             if size_quote > 0:
                 amount = size_quote / entry_price
                 equity -= amount * entry_price * (1 + fee_pct)
@@ -299,7 +333,8 @@ def run_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
 def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
                          starting_equity: float = 1000.0,
                          fee_pct: float = DEFAULT_FEE_PCT,
-                         chunk_hours: int = 168) -> Dict:
+                         chunk_hours: int = 168,
+                         vol_sizing: bool = False) -> Dict:
     """
     Split candles into fixed-size time chunks and backtest each independently
     (equity resets per chunk). Reveals strategy stability across market
@@ -326,7 +361,7 @@ def run_chunked_backtest(df: pd.DataFrame, risk: Optional[RiskManager] = None,
         if len(piece) >= 2:
             result = run_backtest(piece, risk=risk,
                                   starting_equity=starting_equity,
-                                  fee_pct=fee_pct)
+                                  fee_pct=fee_pct, vol_sizing=vol_sizing)
             chunks.append(result['metrics'])
         start += chunk_hours
     returns = [c['total_return_pct'] for c in chunks]
@@ -460,6 +495,9 @@ def main():
     parser.add_argument('--strategy', choices=['sma', 'rsi', 'macd'], default='sma',
                         help='signal strategy (default: sma)')
     parser.add_argument('--equity', type=float, default=1000.0)
+    parser.add_argument('--vol-sizing', action='store_true',
+                        help='size entries by ATR (volatility-targeted '
+                             'sizing via RiskManager) instead of the flat cap')
     parser.add_argument('--chunks', type=int, default=None, metavar='BARS',
                         help='run chunked validation with BARS-sized windows '
                              '(e.g. 168 = weekly) instead of one cumulative run')
@@ -484,7 +522,8 @@ def main():
 
     if args.chunks:
         result = run_chunked_backtest(df, starting_equity=args.equity,
-                                      chunk_hours=args.chunks)
+                                      chunk_hours=args.chunks,
+                                      vol_sizing=args.vol_sizing)
         print(f"\n=== Chunked backtest: {args.symbol} on {args.exchange} "
               f"({args.days}d, {args.strategy.upper()}, {args.chunks}-bar chunks) ===")
         for i, metrics in enumerate(result['chunks'], start=1):
@@ -493,7 +532,8 @@ def main():
         print(f"summary: {result['summary']}")
         return
 
-    result = run_backtest(df, starting_equity=args.equity)
+    result = run_backtest(df, starting_equity=args.equity,
+                          vol_sizing=args.vol_sizing)
 
     print(f"\n=== Backtest report: {args.symbol} on {args.exchange} "
           f"({args.days}d, {args.strategy.upper()}) ===")

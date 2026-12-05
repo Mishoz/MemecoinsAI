@@ -104,3 +104,9 @@ def test_volatility_adjusted_size_degenerate_inputs_return_cap():
     assert rm.volatility_adjusted_size(1000.0, 100.0, None) == cap
     assert rm.volatility_adjusted_size(1000.0, 100.0, 1.0,
                                        target_atr_pct=0.0) == cap
+
+
+def test_volatility_adjusted_size_nan_atr_returns_cap():
+    rm = RiskManager()
+    cap = rm.position_size(1000.0)
+    assert rm.volatility_adjusted_size(1000.0, 100.0, float('nan')) == cap

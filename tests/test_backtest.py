@@ -2,7 +2,7 @@
 import pandas as pd
 import pytest
 
-from backtest import (add_macd_signals, add_rsi_signals, add_signals,
+from backtest import (add_atr, add_macd_signals, add_rsi_signals, add_signals,
                       build_signals, run_backtest, run_chunked_backtest)
 from risk import RiskManager
 
@@ -230,3 +230,61 @@ def test_chunked_summary_stats(rm):
     assert summary['worst_return_pct'] == min(returns)
     assert summary['best_return_pct'] == max(returns)
     assert returns[0] < 0  # the decline costs money after fees
+class _RecordingRisk:
+    """Risk double that records volatility_adjusted_size calls."""
+
+    def __init__(self):
+        self.vol_calls = []
+
+    def check_exit(self, entry, close, bar_low=None, bar_high=None):
+        return None
+
+    def stop_loss_price(self, entry):
+        return entry * 0.98
+
+    def take_profit_price(self, entry):
+        return entry * 1.10
+
+    def position_size(self, equity):
+        return equity * 0.01
+
+    def volatility_adjusted_size(self, equity, entry, atr, target_atr_pct=0.01):
+        self.vol_calls.append((equity, entry, atr))
+        return equity * 0.005
+
+    def max_drawdown(self, curve):
+        return 0.0
+
+    def breach_drawdown(self, curve):
+        return False
+
+
+def test_add_atr_rolling_true_range():
+    prices = [100.0] * 20
+    df = _df(prices)
+    df['high'] = [p + 2 for p in prices]
+    df['low'] = [p - 2 for p in prices]
+    out = add_atr(df, period=5)
+    assert out['atr'].iloc[:4].isna().all()
+    # Constant 4-wide candles, no gaps -> TR == 4 -> ATR == 4 after warmup.
+    assert (out['atr'].iloc[5:] == 4.0).all()
+
+
+def test_vol_sizing_routes_through_risk_method():
+    rec = _RecordingRisk()
+    df = _flat_with_signal(signal_bar=0, value=1.0)
+    df.loc[5, 'signal'] = 0.0  # close the position so the trade is recorded
+    result = run_backtest(df, risk=rec, vol_sizing=True)
+    assert rec.vol_calls, "volatility_adjusted_size should be called on entry"
+    # Sized at 0.5% of 1000 equity -> amount = 5 / 100 = 0.05
+    assert result['trades'][0]['amount'] == pytest.approx(0.05)
+
+
+def test_default_sizing_ignores_vol_method():
+    rec = _RecordingRisk()
+    df = _flat_with_signal(signal_bar=0, value=1.0)
+    df.loc[5, 'signal'] = 0.0
+    result = run_backtest(df, risk=rec)
+    assert not rec.vol_calls
+    # Flat cap: 1% of 1000 -> amount = 10 / 100 = 0.1
+    assert result['trades'][0]['amount'] == pytest.approx(0.1)
