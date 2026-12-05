@@ -36,11 +36,11 @@ The goal is to build a high-frequency, sentiment-aware memecoin trading bot capa
 - [ ] Integrate Twitter/Telegram API for sentiment analysis.
 - [ ] Develop and backtest "Momentum + Sentiment" strategy.
 - [ ] Implement multi-exchange execution.
-- [ ] Build risk management module (Stop-loss, Take-profit).
+- [x] Build risk management module (Stop-loss, Take-profit).
 
 ### Phase 3: Optimization & Deployment (Weeks 6+)
 - [ ] Refine sentiment scoring algorithms.
-- [ ] Implement "Hot Token" auto-discovery.
+- [x] Implement "Hot Token" auto-discovery.
 - [ ] Final UI/Dashboard development.
 - [ ] Live deployment and testing.
 
