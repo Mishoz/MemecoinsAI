@@ -355,7 +355,7 @@ def test_enrich_flags_existing_and_stock_tokens(monkeypatch):
 
     rpc = cast("ps.SolanaRPC", _Rpc())
 
-    # pair created 300 min ago -> existing token (threshold 180)
+    # pair created 300 min ago -> existing token (default threshold 15 min)
     l = _launch()
     monkeypatch.setattr(ps, "dexscreener_pair", lambda m: {
         "baseToken": {"name": "Quantum Index", "symbol": "QUANTUM"},
@@ -364,11 +364,12 @@ def test_enrich_flags_existing_and_stock_tokens(monkeypatch):
         "txns": {"h24": {"buys": 5, "sells": 2}},
         "liquidity": {"usd": 100}, "dexId": "raydium",
     })
-    ps.enrich(l, rpc, True, 180.0)
+    ps.enrich(l, rpc, True)
     assert l.existing_token
     assert l.pair_age_min > 290
 
-    # fresh pair but stock-branded -> tokenized stock, not existing
+    # fresh pair (10 min < 15 min default) but stock-branded -> tokenized
+    # stock, not existing
     l2 = _launch()
     l2.name, l2.symbol = "NVIDIA xStock", "NVDAx"
     monkeypatch.setattr(ps, "dexscreener_pair", lambda m: {
@@ -378,6 +379,13 @@ def test_enrich_flags_existing_and_stock_tokens(monkeypatch):
         "txns": {"h24": {"buys": 100, "sells": 50}},
         "liquidity": {"usd": 20000}, "dexId": "raydium",
     })
-    ps.enrich(l2, rpc, True, 180.0)
+    ps.enrich(l2, rpc, True)
     assert l2.tokenized_stock
     assert not l2.existing_token
+
+
+def test_max_pair_age_default_is_15_min():
+    import inspect
+    import pumpfun_scanner as ps
+    sig = inspect.signature(ps.enrich)
+    assert sig.parameters['max_pair_age_min'].default == 15.0

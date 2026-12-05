@@ -405,7 +405,7 @@ def dexscreener_pair(mint: str) -> Optional[dict]:
 
 
 def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True,
-           max_pair_age_min: float = 180.0) -> Launch:
+           max_pair_age_min: float = 15.0) -> Launch:
     """Attach market data + safety flags. Never raises."""
     if not do_enrich:
         return launch
@@ -616,7 +616,7 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                             try:
                                 await asyncio.to_thread(
                                     enrich, launch, rpc, True,
-                                    float(getattr(args, "max_pair_age_min", 180.0)))
+                                    float(getattr(args, "max_pair_age_min", 15.0)))
                             except Exception as e:  # noqa: BLE001
                                 logger.debug("re-enrich failed: %s", e)
                             launch.score = score_launch(launch)
@@ -645,7 +645,7 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                     if args.enrich:
                         await asyncio.to_thread(
                             enrich, launch, rpc, True,
-                            float(getattr(args, "max_pair_age_min", 180.0)))
+                            float(getattr(args, "max_pair_age_min", 15.0)))
                     launch.score = score_launch(launch)
                     if not passes_filters(launch, args.max_age_min,
                                           args.min_volume_usd, args.min_buys):
@@ -713,10 +713,10 @@ def main(argv=None) -> int:
     p.add_argument("--rpc", default=DEFAULT_RPC,
                    help="Solana JSON-RPC URL (default: PublicNode; used for "
                         "enrichment, and as the feed in --source rpc mode)")
-    p.add_argument("--max-pair-age-min", type=float, default=180.0,
+    p.add_argument("--max-pair-age-min", type=float, default=15.0,
                    help="DEX pairs older than this (minutes) mark the launch "
                         "EXISTING — firehose only, never a fresh-launch "
-                        "candidate (default: 180)")
+                        "candidate (default: 15)")
     p.add_argument("--source", choices=("portal", "rpc"), default="portal",
                    help="detection source: portal = PumpPortal WebSocket push "
                         "feed (default, real-time); rpc = poll the program "
