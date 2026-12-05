@@ -259,6 +259,8 @@ def main():
     parser.add_argument('--alert', action='store_true',
                         help='send the report through the Telegram alerter')
     args = parser.parse_args()
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
 
     direction = 'losers' if args.losers else 'gainers'
     if args.exchange == 'all':

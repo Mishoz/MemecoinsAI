@@ -167,6 +167,8 @@ def main() -> None:
     ap.add_argument("--alert", action="store_true",
                     help="also push alerts via alerts.py Telegram config (log-only if unset)")
     args = ap.parse_args()
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
 
     logging.basicConfig(
         level=logging.INFO,

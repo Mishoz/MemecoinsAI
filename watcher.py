@@ -306,6 +306,8 @@ def main():
     parser.add_argument('--json', action='store_true',
                         help='print events as JSON lines (with --duration)')
     args = parser.parse_args()
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
 
     symbols = _resolve_symbols(args)
     events: List[Dict] = []

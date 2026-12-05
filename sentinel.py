@@ -120,6 +120,8 @@ def main():
     parser.add_argument('--cycles', type=int, default=0,
                         help='max cycles when looping (0 = unlimited)')
     args = parser.parse_args()
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
 
     cycles = 0
     try:

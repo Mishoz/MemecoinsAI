@@ -184,6 +184,8 @@ def main():
     parser.add_argument('--alert-trades', type=int, default=0, metavar='N',
                         help='push the N most recent trades to Telegram')
     args = parser.parse_args()
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
 
     store = PersistenceStore()
     trades = store.recent_trades(limit=args.limit)

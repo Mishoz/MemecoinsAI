@@ -772,6 +772,8 @@ def main(argv=None) -> int:
     p.add_argument("--loop", action="store_true",
                    help="explicit always-on mode (same as default; kept for symmetry)")
     args = p.parse_args(argv)
+    from config import load_env_file  # load .env (Telegram creds) before alerts
+    load_env_file()
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     run_loop(args)
