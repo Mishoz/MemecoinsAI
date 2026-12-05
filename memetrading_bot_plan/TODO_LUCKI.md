@@ -36,7 +36,11 @@
 - [x] Persistence glue: executor records every fill (paper/live) to SQLite — `820b3ce`
 - [x] Sentiment proxy adds 7d sustained-momentum window — `4cf9416`
 - [x] Buy & hold benchmark column (BH %) in backtest report — `54b74ed`
-- Test suite now 134 passing locally; CI green on every push.
+- [x] Ticker-snapshot recording in the stream (`--record`, REST + WS) — `15c9a4b`
+- [x] Dashboard `--snapshots` section (recorded ticker history) — `82b2312`
+- [x] Rug-check `--allowlist` batch mode — `641e982`
+- [x] `sentinel.py` one-cycle orchestrator (movers → sentiment → alerts → rug) — `59ed649`
+- Test suite now 150 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
