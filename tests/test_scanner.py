@@ -81,3 +81,51 @@ def test_format_report_empty_trending():
     report = scanner.format_report([], [], direction='gainers')
     assert 'Trending' not in report
     assert 'top 0 gainers' in report
+
+
+def _mover(symbol, pct, volume=1e6):
+    return {'symbol': symbol, 'last': 1.0, 'pct_change': pct,
+            'volume': volume}
+
+
+def test_fetch_top_movers_multi_merges_by_base(monkeypatch):
+    def fake_fetch(name, quote='USDT', limit=10, direction='gainers'):
+        if name == 'binance':
+            return [_mover('BTC/USDT', 5.0), _mover('MEME/USDT', 20.0)]
+        return [_mover('MEME/USDT', 65.0), _mover('FLOKI/USDT', 30.0)]
+
+    monkeypatch.setattr(scanner, 'fetch_top_movers', fake_fetch)
+    movers = scanner.fetch_top_movers_multi(['binance', 'mexc'], limit=10)
+    bases = [m['symbol'].split('/')[0] for m in movers]
+    assert bases == ['MEME', 'FLOKI', 'BTC']  # sorted by pct desc
+    meme = next(m for m in movers if m['symbol'].endswith('MEME/USDT'))
+    assert meme['pct_change'] == 65.0  # biggest move kept
+    assert meme['exchange'] == 'mexc'  # tagged with the source
+
+
+def test_fetch_top_movers_multi_limit_and_losers(monkeypatch):
+    def fake_fetch(name, quote='USDT', limit=10, direction='gainers'):
+        if name == 'binance':
+            return [_mover('AAA/USDT', -5.0), _mover('BBB/USDT', -50.0)]
+        return [_mover('BBB/USDT', -8.0), _mover('CCC/USDT', -90.0)]
+
+    monkeypatch.setattr(scanner, 'fetch_top_movers', fake_fetch)
+    movers = scanner.fetch_top_movers_multi(['binance', 'mexc'], limit=2,
+                                            direction='losers')
+    assert len(movers) == 2
+    assert movers[0]['pct_change'] == -90.0  # biggest loser first
+    assert movers[0]['symbol'].startswith('CCC')
+    assert movers[1]['pct_change'] == -50.0  # BBB keeps the larger drop
+
+
+def test_fetch_top_movers_multi_empty_when_all_fail(monkeypatch):
+    monkeypatch.setattr(scanner, 'fetch_top_movers',
+                        lambda *a, **k: [])
+    assert scanner.fetch_top_movers_multi(['binance', 'mexc']) == []
+
+
+def test_format_report_shows_exchange_tag():
+    movers = [{'symbol': 'DOGE/USDT', 'last': 0.1, 'pct_change': 12.0,
+               'volume': 5e6, 'exchange': 'mexc'}]
+    report = scanner.format_report(movers, [], direction='gainers')
+    assert '[mexc]' in report

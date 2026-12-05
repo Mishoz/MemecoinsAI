@@ -12,6 +12,7 @@ fully unit-testable offline. Optional Telegram alerting via alerts.py.
 Usage:
     python scanner.py                     # top 10 USDT gainers + trending
     python scanner.py --losers           # biggest losers instead
+    python scanner.py --exchange all    # merge Binance + MEXC movers
     python scanner.py --limit 20 --alert # send the report to Telegram
 """
 import argparse
@@ -20,7 +21,7 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from alerts import TelegramAlerter
-from config import build_exchange
+from config import build_exchange, get_exchange_names
 
 # Configure logging
 logging.basicConfig(
@@ -132,6 +133,40 @@ def fetch_top_movers(exchange_name: str = 'binance', quote: str = QUOTE,
         exchange.close()
 
 
+def fetch_top_movers_multi(exchange_names: List[str], quote: str = QUOTE,
+                           limit: int = 10, direction: str = 'gainers') -> List[Dict]:
+    """
+    Fetch movers from several exchanges and merge by base asset.
+
+    Meme coins often list on MEXC long before Binance (and vice versa), so a
+    single-exchange scan misses half the picture. Each base keeps its largest
+    absolute 24h move across exchanges, tagged with the source.
+
+    Args:
+        exchange_names: registry keys to scan (e.g. ['binance', 'mexc'])
+        quote: quote currency filter
+        limit: number of merged movers to return
+        direction: 'gainers' or 'losers'
+
+    Returns:
+        Ranked merged mover list (each dict has an 'exchange' key)
+    """
+    merged: Dict[str, Dict] = {}
+    for name in exchange_names:
+        for mover in fetch_top_movers(name, quote=quote, limit=limit * 3,
+                                      direction=direction):
+            base = mover['symbol'].split('/')[0]
+            current = merged.get(base)
+            if current is None or abs(mover['pct_change']) > abs(current['pct_change']):
+                entry = dict(mover)
+                entry['exchange'] = name
+                merged[base] = entry
+    ranked = sorted(merged.values(), key=lambda item: item['pct_change'],
+                    reverse=(direction == 'gainers'))
+    logger.info(f"Merged {len(ranked)} movers across {len(exchange_names)} exchanges")
+    return ranked[:limit]
+
+
 def fetch_trending(limit: int = 7) -> List[Dict]:
     """
     Fetch trending coins from CoinGecko's public trending endpoint.
@@ -187,7 +222,8 @@ def format_report(movers: List[Dict], trending: List[Dict],
         pct = mover['pct_change']
         volume = mover.get('volume')
         vol_text = f"{volume:,.0f}" if isinstance(volume, (int, float)) else 'n/a'
-        lines.append(f"{i:2d}. {mover['symbol']:<16} {pct:+8.2f}%  vol {vol_text}")
+        source = f" [{mover['exchange']}]" if mover.get('exchange') else ''
+        lines.append(f"{i:2d}. {mover['symbol']:<16} {pct:+8.2f}%  vol {vol_text}{source}")
     if trending:
         lines.append("")
         lines.append("=== Trending on CoinGecko ===")
@@ -211,8 +247,12 @@ def main():
     args = parser.parse_args()
 
     direction = 'losers' if args.losers else 'gainers'
-    movers = fetch_top_movers(args.exchange, quote=args.quote,
-                              limit=args.limit, direction=direction)
+    if args.exchange == 'all':
+        movers = fetch_top_movers_multi(get_exchange_names(), quote=args.quote,
+                                        limit=args.limit, direction=direction)
+    else:
+        movers = fetch_top_movers(args.exchange, quote=args.quote,
+                                  limit=args.limit, direction=direction)
     trending = fetch_trending()
     report = format_report(movers, trending, direction=direction)
     print(report)
