@@ -19,6 +19,7 @@ Usage:
 import argparse
 import json
 import logging
+import time
 from typing import Dict, List, Optional
 
 import config
@@ -109,13 +110,29 @@ def main():
                         help='push velocity alerts to Telegram')
     parser.add_argument('--no-rug', action='store_true',
                         help='skip the rug screen step')
+    parser.add_argument('--loop', type=float, default=0, metavar='SECONDS',
+                        help='repeat the cycle every N seconds (0 = run once)')
+    parser.add_argument('--cycles', type=int, default=0,
+                        help='max cycles when looping (0 = unlimited)')
     args = parser.parse_args()
 
-    report = run_cycle(top=args.top, rug=not args.no_rug, alert=args.alert)
-    if args.json:
-        print(json.dumps(report, indent=2, default=str))
-    else:
-        print(format_report(report))
+    cycles = 0
+    try:
+        while True:
+            report = run_cycle(top=args.top, rug=not args.no_rug,
+                               alert=args.alert)
+            if args.json:
+                print(json.dumps(report, indent=2, default=str))
+            else:
+                print(format_report(report))
+            cycles += 1
+            if args.loop <= 0:
+                break
+            if args.cycles and cycles >= args.cycles:
+                break
+            time.sleep(args.loop)
+    except KeyboardInterrupt:
+        print(f"\nSentinel stopped after {cycles} cycle(s)")
 
 
 if __name__ == '__main__':

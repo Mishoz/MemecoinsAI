@@ -94,3 +94,32 @@ def test_format_report_renders_sections(monkeypatch):
     assert '+42.00%' in text
     assert 'Sentiment velocity' in text
     assert 'Rug screen' in text
+
+def test_cli_loop_runs_capped_cycles(monkeypatch, capsys):
+    import sys
+
+    calls = []
+
+    def fake_cycle(top=3, rug=True, alert=False):
+        calls.append(top)
+        return {'movers': [], 'velocity': {}, 'alerts': [], 'rug': None}
+
+    monkeypatch.setattr(sentinel, 'run_cycle', fake_cycle)
+    monkeypatch.setattr(sentinel.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(sys, 'argv',
+                        ['sentinel.py', '--loop', '0.01', '--cycles', '2'])
+    sentinel.main()
+    assert len(calls) == 2
+
+
+def test_cli_single_cycle_when_loop_zero(monkeypatch):
+    import sys
+
+    calls = []
+    monkeypatch.setattr(
+        sentinel, 'run_cycle',
+        lambda top=3, rug=True, alert=False: calls.append(1) or
+        {'movers': [], 'velocity': {}, 'alerts': [], 'rug': None})
+    monkeypatch.setattr(sys, 'argv', ['sentinel.py'])
+    sentinel.main()
+    assert len(calls) == 1
