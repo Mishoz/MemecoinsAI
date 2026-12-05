@@ -10,6 +10,7 @@ Terminal dashboard (no web server, per the "minimal" scope in the backlog):
 Usage:
     python dashboard.py               # trades + stats
     python dashboard.py --tickers     # + live prices for config.SYMBOL_ALLOWLIST
+    python dashboard.py --movers      # + top 24h movers (Binance + MEXC)
     python dashboard.py --limit 20    # more trade rows
 """
 import argparse
@@ -118,12 +119,36 @@ def render_snapshot(snapshot: List[Dict]) -> str:
     return '\n'.join(lines)
 
 
+def render_movers(movers: List[Dict], limit: int = 5) -> str:
+    """
+    Render top 24h movers as a compact text section.
+
+    Args:
+        movers: ranked mover dicts (from scanner.fetch_top_movers_multi)
+        limit: max rows to render
+
+    Returns:
+        Section string, or a placeholder when empty
+    """
+    if not movers:
+        return "No movers available (offline or exchange unavailable)."
+    lines = [f"=== Top {min(len(movers), limit)} movers (24h) ==="]
+    for i, mover in enumerate(movers[:limit], 1):
+        source = f" [{mover['exchange']}]" if mover.get('exchange') else ''
+        lines.append(f"{i:2d}. {mover['symbol']:<16} "
+                     f"{mover['pct_change']:+8.2f}%{source}")
+    return '\n'.join(lines)
+
+
 def main():
     """CLI: print the dashboard."""
     parser = argparse.ArgumentParser(description='MemecoinsAI terminal dashboard')
     parser.add_argument('--limit', type=int, default=10)
     parser.add_argument('--tickers', action='store_true',
                         help='fetch live prices for allowlisted symbols')
+    parser.add_argument('--movers', action='store_true',
+                        help='show top 24h movers (merged Binance + MEXC)')
+    parser.add_argument('--movers-limit', type=int, default=5)
     args = parser.parse_args()
 
     store = PersistenceStore()
@@ -135,6 +160,13 @@ def main():
     if args.tickers:
         print()
         print(render_snapshot(fetch_price_snapshot()))
+    if args.movers:
+        from scanner import fetch_top_movers_multi
+        from config import get_exchange_names
+        print()
+        print(render_movers(fetch_top_movers_multi(get_exchange_names(),
+                                                   limit=args.movers_limit),
+                            limit=args.movers_limit))
     store.close()
 
 

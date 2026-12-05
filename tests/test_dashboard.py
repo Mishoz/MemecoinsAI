@@ -59,3 +59,28 @@ def test_render_snapshot_empty():
 def test_render_snapshot_lists_symbols():
     text = dashboard.render_snapshot([{'symbol': 'BTC/USDT', 'last': 43000.0}])
     assert 'BTC/USDT' in text and '43000' in text
+
+
+def test_render_movers_empty():
+    assert 'No movers available' in dashboard.render_movers([])
+
+
+def test_render_movers_lists_with_source_tag():
+    movers = [
+        {'symbol': 'CREAM/USDT', 'last': 1.0, 'pct_change': 65.3,
+         'volume': 1e5, 'exchange': 'binance'},
+        {'symbol': 'ASM/USDT', 'last': 2.0, 'pct_change': 48.5,
+         'volume': 1e3, 'exchange': 'mexc'},
+    ]
+    text = dashboard.render_movers(movers, limit=5)
+    assert 'Top 2 movers' in text
+    assert 'CREAM/USDT' in text and '+65.30%' in text and '[binance]' in text
+    assert 'ASM/USDT' in text and '[mexc]' in text
+
+
+def test_render_movers_respects_limit():
+    movers = [{'symbol': f'TOK{i}/USDT', 'last': 1.0, 'pct_change': 10.0 - i,
+               'volume': 1e3} for i in range(8)]
+    text = dashboard.render_movers(movers, limit=3)
+    assert 'Top 3 movers' in text
+    assert 'TOK5/USDT' not in text
