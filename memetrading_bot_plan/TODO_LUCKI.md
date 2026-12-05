@@ -40,7 +40,8 @@
 - [x] Dashboard `--snapshots` section (recorded ticker history) — `82b2312`
 - [x] Rug-check `--allowlist` batch mode — `641e982`
 - [x] `sentinel.py` one-cycle orchestrator (movers → sentiment → alerts → rug) — `59ed649`
-- Test suite now 150 passing locally; CI green on every push.
+- [x] Scanner/sentinel `--min-volume` liquidity filter — `ce04003`, `e0da3cd`
+- Test suite now 171 passing locally; CI green on every push.
 
 ### Still open
 - [ ] AGENTS.md §4 stale claims + §9 checkboxes need updating — write blocked by the
