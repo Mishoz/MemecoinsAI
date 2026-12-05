@@ -56,6 +56,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 import struct
 import time
 import urllib.error
@@ -220,6 +221,9 @@ class Launch:
     market_cap_sol: float = 0.0    # bonding-curve mcap in SOL at create
     pool: str = "pump"
     mayhem: bool = False           # pump.fun mayhem (high-risk) mode
+    tokenized_stock: bool = False  # xStock/tokenized-equity launches (not memecoins)
+    existing_token: bool = False   # DEX pair predates detection (not a fresh launch)
+    pair_age_min: float = 0.0      # DEX pair age in minutes when flagged existing
 
 
 def portal_event_to_launch(msg: object) -> Optional[Launch]:
@@ -351,6 +355,34 @@ class SolanaRPC:
         return None
 
 
+def is_pump_mint(mint: object) -> bool:
+    """True for canonical pump.fun mints (they all end in 'pump').
+
+    PumpPortal's new-token feed also carries non-pump.fun Solana tokens
+    (existing listings, tokenized equities); only 'pump'-suffixed mints
+    can be fresh pump.fun launches. Pure function — tested offline.
+    """
+    return isinstance(mint, str) and mint.endswith("pump")
+
+
+def looks_like_tokenized_stock(*texts: object) -> bool:
+    """True when a name/symbol marks a tokenized stock (xStock family).
+
+    PumpPortal's new-token feed also carries tokenized-equity launches
+    (e.g. "NVIDIA xStock"); the memecoin-only mandate excludes them.
+    Pure function — tested offline.
+    """
+    for t in texts:
+        if not isinstance(t, str):
+            continue
+        low = t.lower()
+        if "xstock" in low:
+            return True
+        if re.search(r"\bstock\b", low):
+            return True
+    return False
+
+
 def dexscreener_pair(mint: str) -> Optional[dict]:
     """Best-effort DexScreener pair lookup; None when unavailable."""
     try:
@@ -372,13 +404,24 @@ def dexscreener_pair(mint: str) -> Optional[dict]:
         return None
 
 
-def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True) -> Launch:
+def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True,
+           max_pair_age_min: float = 180.0) -> Launch:
     """Attach market data + safety flags. Never raises."""
     if not do_enrich:
         return launch
     pair = dexscreener_pair(launch.mint)
     if pair:
         try:
+            base = pair.get("baseToken") or {}
+            if looks_like_tokenized_stock(launch.name, launch.symbol,
+                                          base.get("name"), base.get("symbol")):
+                launch.tokenized_stock = True
+            created = pair.get("pairCreatedAt")
+            if isinstance(created, (int, float)) and created > 0:
+                pair_age = (time.time() * 1000.0 - float(created)) / 60000.0
+                if pair_age > max_pair_age_min:
+                    launch.existing_token = True
+                    launch.pair_age_min = round(pair_age, 1)
             launch.price_usd = float(pair.get("priceUsd") or 0) or None
             launch.volume_usd = float((pair.get("volume") or {}).get("h24") or 0)
             txns = pair.get("txns") or {}
@@ -412,7 +455,8 @@ def load_seen(path: Path = SEEN_FILE) -> set:
         return set()
 
 
-def save_seen(seen: set, path: Path = SEEN_FILE) -> None:
+def save_seen(seen: set, path: Path | None = None) -> None:
+    path = path if path is not None else SEEN_FILE
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         keep = list(seen)[-SEEN_CAP:]
@@ -474,6 +518,9 @@ def format_launch(l: Launch) -> str:
     elif l.freeze_authority_renounced is False:
         safety.append("freeze:ACTIVE")
     grad = "GRADUATED" if l.graduated else "bonding"
+    if l.existing_token:
+        grad += f" EXISTING(~{l.pair_age_min:.0f}m old)" if l.pair_age_min > 0 \
+            else " EXISTING"
     portal = ""
     if l.market_cap_sol > 0:
         portal = f" mcap={l.market_cap_sol:.1f}SOL dev={l.sol_amount:.2f}SOL"
@@ -492,13 +539,26 @@ def emit_launch(launch: Launch, seen: set, args) -> None:
     Telegram; everything else still prints to the firehose log but is not
     treated as a candidate.
     """
+    if not is_pump_mint(launch.mint):
+        logger.debug("skipping non-pump.fun mint %s (%s %s)",
+                     launch.mint[:12], launch.name, launch.symbol)
+        save_seen(seen)
+        return
+    if launch.tokenized_stock:
+        logger.info("skipping tokenized-stock launch %s (%s %s)",
+                    launch.mint[:12], launch.name, launch.symbol)
+        save_seen(seen)
+        return
     line = format_launch(launch)
     if args.json:
         print(json.dumps(launch.__dict__), flush=True)
     else:
         print(line, flush=True)
     min_score = float(getattr(args, "min_score", 0.0) or 0.0)
-    hot = min_score > 0 and launch.score >= min_score
+    # existing tokens (DEX pair predates detection) stay on the firehose
+    # for transparency but are never treated as fresh-launch candidates
+    hot = (min_score > 0 and launch.score >= min_score
+           and not launch.existing_token)
     if hot:
         try:
             HOT_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -554,7 +614,9 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                         pending = [p for p in pending if now < p[1]]
                         for launch, _ in due:
                             try:
-                                await asyncio.to_thread(enrich, launch, rpc, True)
+                                await asyncio.to_thread(
+                                    enrich, launch, rpc, True,
+                                    float(getattr(args, "max_pair_age_min", 180.0)))
                             except Exception as e:  # noqa: BLE001
                                 logger.debug("re-enrich failed: %s", e)
                             launch.score = score_launch(launch)
@@ -581,7 +643,9 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                         continue
                     seen.add(launch.mint)
                     if args.enrich:
-                        await asyncio.to_thread(enrich, launch, rpc, True)
+                        await asyncio.to_thread(
+                            enrich, launch, rpc, True,
+                            float(getattr(args, "max_pair_age_min", 180.0)))
                     launch.score = score_launch(launch)
                     if not passes_filters(launch, args.max_age_min,
                                           args.min_volume_usd, args.min_buys):
@@ -649,6 +713,10 @@ def main(argv=None) -> int:
     p.add_argument("--rpc", default=DEFAULT_RPC,
                    help="Solana JSON-RPC URL (default: PublicNode; used for "
                         "enrichment, and as the feed in --source rpc mode)")
+    p.add_argument("--max-pair-age-min", type=float, default=180.0,
+                   help="DEX pairs older than this (minutes) mark the launch "
+                        "EXISTING — firehose only, never a fresh-launch "
+                        "candidate (default: 180)")
     p.add_argument("--source", choices=("portal", "rpc"), default="portal",
                    help="detection source: portal = PumpPortal WebSocket push "
                         "feed (default, real-time); rpc = poll the program "

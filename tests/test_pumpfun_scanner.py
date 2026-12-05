@@ -271,3 +271,113 @@ def test_emit_launch_min_score_gate(tmp_path, monkeypatch):
     assert low.score < 70.0
     ps.emit_launch(low, seen, args)
     assert hot.read_text().count("TST") == 1  # low-score launch NOT recorded
+
+
+def test_looks_like_tokenized_stock():
+    """xStock/tokenized-equity names are excluded (memecoin-only mandate)."""
+    from pumpfun_scanner import looks_like_tokenized_stock as f
+    assert f("NVIDIA xStock", "NVDAx")
+    assert f(None, "COINX Stock")
+    assert f("Dog Stock Coin")  # word-boundary 'stock'
+    assert not f("QUANTUM", "QNTM")
+    assert not f("Pepe", "PEPE")
+    assert not f(None, None)
+    assert not f(123, object())  # non-strings ignored
+
+
+def test_emit_launch_skips_tokenized_stock(tmp_path, monkeypatch, capsys):
+    """A flagged tokenized-stock launch is never emitted or hot-recorded."""
+    from types import SimpleNamespace
+
+    import pumpfun_scanner as ps
+
+    hot = tmp_path / "hot.log"
+    monkeypatch.setattr(ps, "HOT_FILE", hot)
+    monkeypatch.setattr(ps, "SEEN_FILE", tmp_path / "seen.json")
+    args = SimpleNamespace(json=False, alert=False, min_score=0.0)
+    seen: set = set()
+
+    stock = _launch(buys=500, sells=100, volume_usd=500_000,
+                    liquidity_usd=20_000, mint_authority_renounced=True,
+                    freeze_authority_renounced=True, age_min=0.5)
+    stock.tokenized_stock = True
+    stock.score = 99.0  # would be hot if not filtered
+    ps.emit_launch(stock, seen, args)
+    out = capsys.readouterr().out
+    assert "TST" not in out
+    assert not hot.exists()
+    # dedupe state file still written (save_seen ran on the skip path)
+    assert (tmp_path / "seen.json").exists()
+
+
+def test_is_pump_mint():
+    """Only canonical pump.fun mints ('pump' suffix) count as fresh launches."""
+    from pumpfun_scanner import is_pump_mint as f
+    assert f(REAL_MINT)
+    assert not f("QNTMzcEgmsTDz4wT7WPqRunJur6qWXUg4xDE2HWgC9M")  # Quantum Index
+    assert not f(None)
+    assert not f(123)
+
+
+def test_emit_launch_skips_non_pump_mint(tmp_path, monkeypatch, capsys):
+    """Feed-pushed non-pump.fun mints never reach firehose/hot/alerts."""
+    from types import SimpleNamespace
+
+    import pumpfun_scanner as ps
+
+    hot = tmp_path / "hot.log"
+    monkeypatch.setattr(ps, "HOT_FILE", hot)
+    monkeypatch.setattr(ps, "SEEN_FILE", tmp_path / "seen.json")
+    args = SimpleNamespace(json=False, alert=False, min_score=0.0)
+    seen: set = set()
+
+    l = _launch(buys=999, sells=1, volume_usd=999_999, liquidity_usd=50_000,
+                mint_authority_renounced=True, freeze_authority_renounced=True,
+                age_min=0.2)
+    l.mint = "QNTMzcEgmsTDz4wT7WPqRunJur6qWXUg4xDE2HWgC9M"  # no 'pump' suffix
+    l.score = 99.0  # would be hot if not filtered
+    ps.emit_launch(l, seen, args)
+    assert "TST" not in capsys.readouterr().out
+    assert not hot.exists()
+    assert (tmp_path / "seen.json").exists()
+
+
+def test_enrich_flags_existing_and_stock_tokens(monkeypatch):
+    """Old DEX pairs mark EXISTING; xStock names mark tokenized_stock."""
+    import time as _t
+    from typing import cast
+
+    import pumpfun_scanner as ps
+
+    class _Rpc:
+        def call(self, *a, **k):
+            return None
+
+    rpc = cast("ps.SolanaRPC", _Rpc())
+
+    # pair created 300 min ago -> existing token (threshold 180)
+    l = _launch()
+    monkeypatch.setattr(ps, "dexscreener_pair", lambda m: {
+        "baseToken": {"name": "Quantum Index", "symbol": "QUANTUM"},
+        "pairCreatedAt": (_t.time() - 300 * 60) * 1000,
+        "priceUsd": "0.99", "volume": {"h24": 1000},
+        "txns": {"h24": {"buys": 5, "sells": 2}},
+        "liquidity": {"usd": 100}, "dexId": "raydium",
+    })
+    ps.enrich(l, rpc, True, 180.0)
+    assert l.existing_token
+    assert l.pair_age_min > 290
+
+    # fresh pair but stock-branded -> tokenized stock, not existing
+    l2 = _launch()
+    l2.name, l2.symbol = "NVIDIA xStock", "NVDAx"
+    monkeypatch.setattr(ps, "dexscreener_pair", lambda m: {
+        "baseToken": {"name": "NVIDIA xStock", "symbol": "NVDAx"},
+        "pairCreatedAt": (_t.time() - 10 * 60) * 1000,
+        "priceUsd": "133", "volume": {"h24": 500000},
+        "txns": {"h24": {"buys": 100, "sells": 50}},
+        "liquidity": {"usd": 20000}, "dexId": "raydium",
+    })
+    ps.enrich(l2, rpc, True, 180.0)
+    assert l2.tokenized_stock
+    assert not l2.existing_token
