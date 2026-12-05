@@ -89,3 +89,38 @@ def test_empty_pair_degrades_safely():
 def test_assess_query_handles_api_failure(monkeypatch):
     monkeypatch.setattr(rug_check, 'fetch_pairs', lambda query, limit=10: [])
     assert rug_check.assess_query('NOPE') == []
+
+def test_cli_allowlist_screens_each_token(monkeypatch, capsys):
+    import sys
+
+    import rug_check
+
+    calls = []
+
+    def fake_assess(query, limit=10):
+        calls.append(query)
+        return [{'symbol': query, 'chain': 'eth', 'risk': 'low',
+                 'liquidity_usd': 1000.0, 'age_days': 30.0,
+                 'trades_24h': 5, 'flags': []}]
+
+    monkeypatch.setattr(rug_check, 'assess_query', fake_assess)
+    from config import SYMBOL_ALLOWLIST
+    monkeypatch.setattr(sys, 'argv', ['rug_check.py', '--allowlist'])
+    rug_check.main()
+    out = capsys.readouterr().out
+    expected = sorted({str(s).split('/')[0].upper() for s in SYMBOL_ALLOWLIST})
+    assert calls == expected
+    for token in expected:
+        assert f'Rug screen: {token}' in out
+
+
+def test_cli_single_query_unchanged(monkeypatch, capsys):
+    import sys
+
+    import rug_check
+
+    monkeypatch.setattr(rug_check, 'assess_query', lambda query, limit=10: [])
+    monkeypatch.setattr(sys, 'argv', ['rug_check.py', 'PEPE'])
+    rug_check.main()
+    out = capsys.readouterr().out
+    assert "No pairs found for 'PEPE'" in out

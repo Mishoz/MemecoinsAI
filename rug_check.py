@@ -142,22 +142,12 @@ def assess_query(query: str, limit: int = 10) -> List[Dict]:
     return [assess_pair(pair) for pair in pairs]
 
 
-def main():
-    """CLI: screen a token via DexScreener and print risk assessments."""
-    parser = argparse.ArgumentParser(description='MemecoinsAI rug-pull screen (heuristic MVP)')
-    parser.add_argument('query', help='token symbol or contract address')
-    parser.add_argument('--limit', type=int, default=10)
-    parser.add_argument('--json', action='store_true', help='machine-readable output')
-    args = parser.parse_args()
-
-    results = assess_query(args.query, limit=args.limit)
-    if args.json:
-        print(json.dumps(results, indent=2))
-        return
+def _print_query_results(query: str, results: List[Dict]) -> None:
+    """Print the assessment table for one query (or a not-found placeholder)."""
     if not results:
-        print(f"No pairs found for '{args.query}' (or API unavailable).")
+        print(f"No pairs found for '{query}' (or API unavailable).")
         return
-    print(f"=== Rug screen: {args.query} ({len(results)} pairs) ===")
+    print(f"=== Rug screen: {query} ({len(results)} pairs) ===")
     print(f"{'PAIR':<22} {'CHAIN':<10} {'RISK':<7} {'LIQ $':>12} {'AGE d':>7} "
           f"{'TRADES':>7}  FLAGS")
     for result in results:
@@ -169,6 +159,38 @@ def main():
         print(f"{result['symbol']:<22} {str(result['chain']):<10} "
               f"{result['risk']:<7} {liq_text:>12} {age_text:>7} "
               f"{result['trades_24h']:>7}  {flags}")
+
+
+def main():
+    """CLI: screen a token via DexScreener and print risk assessments."""
+    parser = argparse.ArgumentParser(description='MemecoinsAI rug-pull screen (heuristic MVP)')
+    parser.add_argument('query', nargs='?', default=None,
+                        help='token symbol or contract address')
+    parser.add_argument('--limit', type=int, default=10)
+    parser.add_argument('--json', action='store_true', help='machine-readable output')
+    parser.add_argument('--allowlist', action='store_true',
+                        help='screen every token in config.SYMBOL_ALLOWLIST')
+    args = parser.parse_args()
+
+    if args.allowlist or args.query is None:
+        from config import SYMBOL_ALLOWLIST
+        queries = sorted({str(s).split('/')[0].upper() for s in SYMBOL_ALLOWLIST})
+        if args.json:
+            print(json.dumps({q: assess_query(q, limit=args.limit)
+                              for q in queries}, indent=2))
+            return
+        for query in queries:
+            _print_query_results(query, assess_query(query, limit=args.limit))
+            print()
+        print("Heuristic red flags only — not a safety guarantee. "
+              "Human review required.")
+        return
+
+    results = assess_query(args.query, limit=args.limit)
+    if args.json:
+        print(json.dumps(results, indent=2))
+        return
+    _print_query_results(args.query, results)
     print("\nHeuristic red flags only — not a safety guarantee. Human review required.")
 
 
