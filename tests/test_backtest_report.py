@@ -34,6 +34,7 @@ def test_build_report_file_writes_matrix(tmp_path, monkeypatch):
     assert text.count('| SMA |') == 2
     assert text.count('| RSI |') == 2
     assert text.count('| MACD |') == 2
+    assert text.count('| SCALP |') == 2
     assert 'NO real orders are placed' in text
     assert 'dry-run simulation' in text
     # Buy & hold benchmark column present (synthetic series declines -39.5%).
@@ -41,7 +42,7 @@ def test_build_report_file_writes_matrix(tmp_path, monkeypatch):
     assert '-39.5' in text
     # Chunk-stability table present, one row per strategy per window.
     assert '## Chunk Stability' in text
-    assert text.count('(chunked) |') == 6
+    assert text.count('(chunked) |') == 8
 
 
 def test_build_report_chunk_section_disabled(tmp_path, monkeypatch):
@@ -62,6 +63,6 @@ def test_build_report_file_handles_missing_data(tmp_path, monkeypatch):
     path = backtest.build_report_file(str(out), symbols=('ZZZ/USDT',),
                                       days_list=(1,))
     text = open(path, encoding='utf-8').read()
-    assert text.count('no data') == 3  # one row per strategy
+    assert text.count('no data') == 4  # one row per strategy
     # Missing data produces no chunk rows either.
     assert '(chunked)' not in text

@@ -181,6 +181,62 @@ def add_macd_signals(df: pd.DataFrame, fast: int = 12, slow: int = 26,
     return out
 
 
+def add_scalp_signals(df: pd.DataFrame, fast: int = 9, slow: int = 21,
+                      volume_window: int = 20, volume_mult: float = 1.5,
+                      rsi_period: int = 7, rsi_exit: float = 80.0) -> pd.DataFrame:
+    """
+    Add a momentum-scalp signal column (short holds, quick profits).
+
+    signal: +1 when the fast EMA crosses above the slow EMA ON A VOLUME
+            SURGE (volume > volume_mult * its rolling mean) — a
+            scalp-worthy momentum burst; 0 when the fast EMA crosses back
+            below the slow EMA or RSI spikes above `rsi_exit` (take profit
+            into strength); NaN during warmup.
+
+    Scalping exits are signal-driven (fast), with the engine's fixed
+    stop-loss / take-profit kept as the safety net underneath.
+
+    Args:
+        df: OHLCV dataframe (close + volume required)
+        fast: fast EMA span (default 9)
+        slow: slow EMA span (default 21)
+        volume_window: rolling mean window for the volume baseline
+        volume_mult: surge multiplier over the volume baseline to enter
+        rsi_period: RSI window for the blow-off exit
+        rsi_exit: RSI level that forces a take-profit exit
+
+    Returns:
+        Copy of df with ema_fast, ema_slow, volume_sma, rsi, signal columns
+    """
+    out = df.copy()
+    ema_fast = out['close'].ewm(span=fast, min_periods=fast).mean()
+    ema_slow = out['close'].ewm(span=slow, min_periods=slow).mean()
+    out['ema_fast'] = ema_fast
+    out['ema_slow'] = ema_slow
+    vol_sma = out['volume'].rolling(volume_window,
+                                    min_periods=volume_window).mean()
+    out['volume_sma'] = vol_sma
+    delta = out['close'].diff()
+    gain = delta.clip(lower=0.0)
+    loss = -delta.clip(upper=0.0)
+    avg_gain = gain.ewm(alpha=1.0 / rsi_period, min_periods=rsi_period).mean()
+    avg_loss = loss.ewm(alpha=1.0 / rsi_period, min_periods=rsi_period).mean()
+    rs = avg_gain / avg_loss
+    out['rsi'] = 100.0 - 100.0 / (1.0 + rs)
+
+    valid = ema_slow.notna() & vol_sma.notna()
+    above = ema_fast > ema_slow
+    surge = out['volume'] > (vol_sma * volume_mult)
+    crossed_up = above & ~above.shift(1, fill_value=False) & valid & surge
+    crossed_down = ~above & above.shift(1, fill_value=True) & valid
+    rsi_spike = (out['rsi'] > rsi_exit) & valid
+    signal = pd.Series(float('nan'), index=out.index)
+    signal[crossed_up] = 1.0
+    signal[(crossed_down | rsi_spike) & ~crossed_up] = 0.0
+    out['signal'] = signal
+    return out
+
+
 def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataFrame:
     """Dispatch to the signal builder for the named strategy, passing only
     the parameters that strategy accepts."""
@@ -192,6 +248,11 @@ def build_signals(df: pd.DataFrame, strategy: str = 'sma', **params) -> pd.DataF
         allowed = {'fast', 'slow', 'signal'}
         return add_macd_signals(df, **{k: v for k, v in params.items()
                                        if k in allowed})
+    if strategy == 'scalp':
+        allowed = {'fast', 'slow', 'volume_window', 'volume_mult',
+                   'rsi_period', 'rsi_exit'}
+        return add_scalp_signals(df, **{k: v for k, v in params.items()
+                                        if k in allowed})
     if strategy == 'sma':
         allowed = {'fast', 'slow'}
         return add_signals(df, **{k: v for k, v in params.items()
@@ -428,7 +489,8 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         '# Backtest Report (dry-run simulation)',
         '',
         f'Generated: {date.today().isoformat()} | strategies: SMA {fast}/{slow} '
-        f'crossover, RSI 14 (30/70), MACD 12/26/9 | data: {exchange} 1h OHLCV '
+        f'crossover, RSI 14 (30/70), MACD 12/26/9, SCALP 9/21 + volume surge | '
+        f'data: {exchange} 1h OHLCV '
         f'(public) | fees: {DEFAULT_FEE_PCT * 100:.2f}%/leg | starting equity: {equity:.0f}',
         '',
         'NO real orders are placed. This is a simulation for review only — '
@@ -441,6 +503,7 @@ def build_report_file(path: str, exchange: str = 'binance', fast: int = 9,
         ('SMA', dict(strategy='sma', fast=fast, slow=slow)),
         ('RSI', dict(strategy='rsi')),
         ('MACD', dict(strategy='macd')),
+        ('SCALP', dict(strategy='scalp')),
     ]
     chunk_lines = []
     for symbol in symbols:
@@ -519,8 +582,11 @@ def main():
     parser.add_argument('--days', type=int, default=30)
     parser.add_argument('--fast', type=int, default=9)
     parser.add_argument('--slow', type=int, default=21)
-    parser.add_argument('--strategy', choices=['sma', 'rsi', 'macd'], default='sma',
-                        help='signal strategy (default: sma)')
+    parser.add_argument('--strategy', choices=['sma', 'rsi', 'macd', 'scalp'],
+                        default='sma',
+                        help='signal strategy (default: sma; scalp = EMA '
+                             'cross + volume-surge entries, RSI-spike/cross-'
+                             'down exits)')
     parser.add_argument('--equity', type=float, default=1000.0)
     parser.add_argument('--vol-sizing', action='store_true',
                         help='size entries by ATR (volatility-targeted '

@@ -8,7 +8,8 @@ Done:
 - Exchange connector (Binance + MEXC, ccxt), market data stream (WS + REST fallback)
 - Risk manager (drawdown/position limits, ATR stops, volatility-targeted sizing)
 - Order executor (dry-run default, SQLite trade log)
-- Strategies (SMA cross, RSI mean-reversion, momentum) + backtest engine with
+- Strategies (SMA cross, RSI mean-reversion, MACD, SCALP — EMA cross + volume-
+  surge entries with RSI-spike/cross-down exits) + backtest engine with
   buy-and-hold benchmark, chunk-stability table, report export
 - Scanner / dashboard / sentiment MVP / rug check / alerts (Telegram)
 - sentinel.py (scheduled scan loop), watcher.py (memecoin drop/spike sniper),

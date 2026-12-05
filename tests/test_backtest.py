@@ -2,8 +2,9 @@
 import pandas as pd
 import pytest
 
-from backtest import (add_atr, add_macd_signals, add_rsi_signals, add_signals,
-                      build_signals, run_backtest, run_chunked_backtest)
+from backtest import (add_atr, add_macd_signals, add_rsi_signals, add_scalp_signals,
+                      add_signals, build_signals, run_backtest,
+                      run_chunked_backtest)
 from risk import RiskManager
 
 LIMITS = {
@@ -317,3 +318,69 @@ def test_atr_stop_falls_back_to_fixed_stop_without_valid_atr(rm):
     result = run_backtest(df, rm, atr_stop_mult=2.0)
     assert result['trades'][0]['reason'] == 'stop_loss'
     assert result['trades'][0]['exit'] == pytest.approx(98.0)
+
+
+# ---------------------------------------------------------------------------
+# Scalp strategy (momentum bursts: EMA cross + volume surge in,
+# RSI spike / EMA cross-down out)
+# ---------------------------------------------------------------------------
+
+def _scalp_df(rally_bars=10, down_bars=0, rally_vol=5000.0, flat_vol=1000.0):
+    """Flat warmup, then a +2%/bar rally (optionally followed by a decline)."""
+    prices = [100.0] * 30
+    vols = [flat_vol] * 30
+    p = 100.0
+    for _ in range(rally_bars):
+        p *= 1.02
+        prices.append(p)
+        vols.append(rally_vol)
+    for _ in range(down_bars):
+        p *= 0.98
+        prices.append(p)
+        vols.append(flat_vol)
+    n = len(prices)
+    return pd.DataFrame({
+        'ts': pd.date_range('2026-01-01', periods=n, freq='h'),
+        'open': prices,
+        'high': prices,
+        'low': prices,
+        'close': prices,
+        'volume': vols,
+    })
+
+
+def test_scalp_entry_requires_volume_surge():
+    df = _scalp_df(rally_vol=5000.0)  # surge during the rally
+    out = add_scalp_signals(df)
+    assert (out['signal'] == 1.0).any()
+    # identical price path on flat volume -> no confirmed entry
+    out2 = add_scalp_signals(_scalp_df(rally_vol=1000.0))
+    assert not (out2['signal'] == 1.0).any()
+
+
+def test_scalp_exit_on_rsi_spike_after_entry():
+    df = _scalp_df(rally_bars=14, rally_vol=5000.0)
+    out = add_scalp_signals(df)
+    entries = out.index[out['signal'] == 1.0]
+    exits = out.index[out['signal'] == 0.0]
+    assert len(entries) >= 1
+    assert len(exits) >= 1
+    assert exits[0] > entries[0]  # take-profit follows the entry
+
+
+def test_scalp_exit_on_cross_down_only():
+    # rsi_exit=101 disables the RSI exit -> any 0 must be the EMA cross-down
+    df = _scalp_df(rally_bars=10, down_bars=25, rally_vol=5000.0)
+    out = add_scalp_signals(df, rsi_exit=101.0)
+    assert (out['signal'] == 1.0).any()
+    assert (out['signal'] == 0.0).any()
+
+
+def test_build_signals_scalp_dispatch_filters_params():
+    df = _scalp_df()
+    out = build_signals(df, 'scalp', fast=5, slow=10, volume_window=5,
+                        volume_mult=1.2, rsi_period=3, rsi_exit=75.0,
+                        bogus_param=1)
+    assert 'signal' in out.columns and 'ema_fast' in out.columns
+    with pytest.raises(ValueError):
+        build_signals(df, 'not_a_strategy')
