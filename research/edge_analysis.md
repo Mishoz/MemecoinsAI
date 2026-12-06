@@ -51,3 +51,30 @@ Re-ran on the full dataset: 283 outcomes, **48 ACTIVE** (max SOL >= 2.0) -> **ru
 - EDGE 3 unchanged: launch size still non-predictive (40-200 SOL bucket = 50% rug).
 - **Second confirmed graduation: SpaceX** (74.19 SOL, graduated in 141 s, 7 snapshots). Now 2 graduates / ~340 tracked launches — still well under 1%.
 - Social-signal join: still **0 joinable** (social cohort started 18:31, outcome cohort predates it; tracker restarted 20:44). Social capture logged 95 launches but only 16 metadata resolved / 13 with a link. Offensive social edge remains UNMEASURED.
+
+## Offensive-edge CANDIDATE (2026-12-06 ~21:00) — high-progress launches
+Hunted for an early-predictive signal that separates winners from rugs. Found a real
+structural one, with honest limits:
+
+- **Every graduate launched NEAR-FULL.** Binned active launches by bonding-curve progress
+  at first snapshot: progress **<=0.7 -> 50 launches, 0 graduates**. Progress **>0.7 -> 6
+  launches, 2 graduates** (Miller 0.83, SpaceX 0.97). High progress is the only place
+  graduates occur; ~9x enriched vs the 3.6% active base rate.
+- **Sharpened filter** "progress >0.7 AND no >30% dump in first 2 min" -> Miller + SpaceX
+  (both graduated) + **1 false positive** (BUNKERS, clean early then rug'd). Signature:
+  launch near-full, keep accumulating, don't dump early.
+- Graduate creators each appear **1x** in the active set (not the serial-rug launchers).
+
+**Limits (do not overclaim):** rests on only **2 graduates**; BUNKERS is a false positive;
+4 of 6 high-progress launches still rug, so buying every high-progress launch is NOT
+automatically +EV. n=2 cannot validate expectancy. This is a strong HYPOTHESIS with a real
+mechanism, not a proven edge. Validation needs ~15-20 graduates; collectors are running, so
+each new high-progress launch is now tested against this signal.
+
+## Correction — most "holds" are DEAD, not winners
+Re-audit of the 7 "holds": **4-5 have near-zero trading** (flat sol_raised across the whole
+window). DIMBULL moved **3.1 SOL total** over 79 snapshots; CHIMGUEST **0.4 SOL**. They did
+not rug but also did not go up — they are stagnant/dead. The two Telegram candidates sent
+earlier (DIMBULL, CHIMGUEST) were therefore **dead tokens, not upside** — flagged for honesty.
+Only Miller, SpaceX and ERA show real upward activity. "Didn't crash" was conflated with
+"alive"; the hold class must be split into dead-flat vs genuinely-accumulating.
