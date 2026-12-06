@@ -13,6 +13,13 @@ proxy) fed by PumpPortal `subscribeNewToken`. Clean dataset:
 `data/launch_trajectories.jsonl` (~17k rows), `data/launch_outcomes.jsonl`
 (169 rows after quarantining 4 false-graduation anomalies).
 
+Coverage check (2026-12-06): these ARE fresh pairs, caught at birth. Of 316
+tracked mints, the median first-snapshot age is 0s and the max is 20s — 96%
+were caught within 15s of launch, 100% within 60s. Zero tokens were observed
+after the fact (0/316 first seen older than 300s), and fresh launches keep
+arriving continuously (newest seen ~3 min prior, at age 0s). So every finding
+below is measured from launch on truly fresh pairs, not stale tokens.
+
 ## Findings
 
 1. **Rug rate is very high.** 33 of 44 active tokens (~75%) lost >=70% of their
