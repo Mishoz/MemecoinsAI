@@ -127,6 +127,26 @@ is never quoted as a rule; the section grows as patterns form and resolve.
 - **Status:** PRELIMINARY, n=1, CEX candle (not a fresh launch). Accumulating —
   do not generalize from one event.
 
+### LO-2/3/4 — 11-hour aggregate (n=54 resolved, 2026-12-05 → 06)
+First batch of real resolutions from continuous watching. The headline: on
+these CEX memecoin pairs, **simple technical triggers do not predict
+follow-through** — they average ~0% and win less than half the time.
+
+- **Volume spikes (n=22):** avg realised **−0.02%**, win **36%**, avg MFE only
+  +0.24%. A spike is noise, not signal — it fades ~two-thirds of the time.
+  Confirms LO-1 and P5 at scale.
+- **New-high breakouts (n=30):** avg realised **+0.03%**, win **33%**, avg MFE
+  +0.45%. Breaks of the 24-bar high also fail to follow through and tend to
+  fade. Consistent with the 90-day study's negative breakout edge.
+- **Pumps (n=2):** both closed negative. MEME ran **+11.7%** to peak then fully
+  retraced to **−1.4%** over 21 bars (complete round trip); ACT's "pump" never
+  even cleared its open (−3.1%). By the time a pump is detectable it is over —
+  chasing buys the top (P1, the Late-Crowe Trap).
+- No dumps or new-lows formed (quiet, mildly-bid tape). All 54 closed
+  "cleared." No conclusive hour-of-day edge.
+- **Caveat:** CEX candles (Binance 15m), not fresh pump.fun launches. Their
+  microstructure differs — do not assume this transfers to new launches.
+
 ---
 
 ## How the patterns fit together
