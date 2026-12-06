@@ -48,6 +48,17 @@ proxy) fed by PumpPortal `subscribeNewToken`. Clean dataset:
    all small (peak 2.2–5.1 SOL) — consistent with a "serial small-token farmer"
    pattern rather than big-token ruggers.
 
+7. **A crash is almost always fatal; "never crashed" is the cleanest hold
+   signal.** Of tokens that dropped >=50% from peak at any point: only 2 of 26
+   early crashers (within the first 5 min) recovered to a hold (8%) — GLOOP and
+   GREG; 0 of 16 late crashers recovered (0%). Conversely, all 8 tokens that
+   never crashed 50%+ across the whole window ended as holds (100%): DIMBULL,
+   CHIMGUEST, "the three", Rockstar, USAGI (plus COMB/Kaonashi, which are
+   under-sampled artefacts, and L=ARP, which is mcap-ambiguous). Caveat: "never
+   crashed" is only knowable at the END of the window, so it is a clean
+   classifier, not an early trigger — the strongest real-time signal remains
+   early drawdown, which is weaker.
+
 ## Caveats
 
 - n is small (~44 active) and the dataset is live/growing; counts shift as the
