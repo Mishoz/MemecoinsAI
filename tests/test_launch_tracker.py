@@ -220,13 +220,20 @@ def test_poll_once_rpc_failure_does_not_mark_graduated(monkeypatch):
 
 
 def test_poll_once_account_absent_marks_graduated(monkeypatch):
-    """RPC succeeded but the account is gone (key present, value None)
-    ⇒ curve closed ⇒ graduated."""
+    """RPC succeeded but the account is gone (key present, value None) after a
+    real raise ⇒ curve closed ⇒ graduated.
+
+    The sanity floor (MIN_GRADUATION_SOL) requires substantial SOL raised; a
+    genuine graduation/migration buys out the curve (~85 SOL on pump.fun), so we
+    set max_sol_raised accordingly. The low-SOL anomaly case is covered by
+    test_poll_once_account_absent_low_sol_not_graduated.
+    """
     tracks = {}
     lt.handle_new_token(_create_msg(), tracks, _args())
     t = tracks["TestMint1111111111111111111111111111111pump"]
     t.had_data = True
     t.graduated = False
+    t.max_sol_raised = 50.0      # real graduation raised tens of SOL
     monkeypatch.setattr(lt, "read_bonding_curves",
                         lambda url, keys: {k: None for k in keys})
     monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
@@ -235,8 +242,33 @@ def test_poll_once_account_absent_marks_graduated(monkeypatch):
     assert "graduated" in t.patterns
 
 
+def test_poll_once_account_absent_low_sol_not_graduated(monkeypatch):
+    """Account gone but negligible SOL raised ⇒ anomalous, NOT graduated.
+
+    Regression: an anomalous/closed account (zero reserves) that later read as
+    absent must not be counted as a graduation.
+    """
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    t.had_data = True
+    t.graduated = False
+    t.max_sol_raised = 0.03      # negligible — cannot be a real graduation
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {k: None for k in keys})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert t.graduated is False
+    assert "graduated" not in t.patterns
+    assert "anomalous_account_gone" in t.patterns
+
+
 def test_poll_once_complete_flag_marks_graduated(monkeypatch):
-    """A successful read with complete=True marks the track graduated."""
+    """A successful read with complete=True AND a real raise marks it graduated.
+
+    KEYHAM carries 13.15 SOL raised (>= MIN_GRADUATION_SOL), so a genuine
+    buy-out is accepted. The low-SOL anomaly is the next test.
+    """
     tracks = {}
     lt.handle_new_token(_create_msg(), tracks, _args())
     t = tracks["TestMint1111111111111111111111111111111pump"]
@@ -248,3 +280,28 @@ def test_poll_once_complete_flag_marks_graduated(monkeypatch):
     lt.poll_once("http://rpc", tracks, _args(), time.time())
     assert t.graduated is True
     assert "graduated" in t.patterns
+
+
+def test_poll_once_complete_low_sol_not_graduated(monkeypatch):
+    """complete=True but negligible SOL raised ⇒ anomalous, NOT graduated.
+
+    Regression (2026-12-06): four mints decoded complete=true at 0.00-0.03 SOL
+    raised — physically impossible (buying out the curve needs ~85 SOL), so the
+    bondingCurveKey pointed at an anomalous/closed account. Must not count as a
+    graduation; flag anomalous_complete for review instead.
+    """
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    key = t.bonding_key
+    # complete=1 but only 0.03 SOL raised (30_000_000 lamports) — the anomaly.
+    bc = lt.decode_bonding_curve(
+        make_curve(v_tok=0, v_sol=0, r_tok=0, r_sol=30_000_000,
+                   supply=1_000_000_000_000_000, complete=1))
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert t.graduated is False
+    assert "graduated" not in t.patterns
+    assert "anomalous_complete" in t.patterns

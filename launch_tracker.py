@@ -85,6 +85,12 @@ DEAD_QUIET_SEC = 240.0  # quiet for 4 min → eligible for "dead"
 ACTIVE_SOL = 2.0      # ≥2 SOL raised ⇒ real trading ⇒ mcap proxy reliable
 DEAD_SOL = 1.0        # <1 SOL raised ⇒ no meaningful buying
 STRONG_SOL = 10.0     # ≥10 SOL raised ⇒ strong buy pressure
+# Graduation sanity floor. Buying out the bonding curve needs tens of SOL
+# (~85 on pump.fun), so a `complete=true` / account-gone signal with negligible
+# reserves is an ANOMALOUS account (wrong/stale bondingCurveKey, or a closed/
+# reused account), not a real graduation. Observed 2026-12-06: four mints
+# decoded complete=true at 0.00-0.03 SOL raised. Guard both graduation paths.
+MIN_GRADUATION_SOL = 10.0
 
 
 def _is_pump_mint(mint: object) -> bool:
@@ -300,11 +306,17 @@ def poll_once(rpc_url: str, tracks: dict[str, LaunchTrack],
             continue
         bc = curves[key]
         if bc is None:
-            # RPC succeeded but the account is absent ⇒ curve closed ⇒ graduated.
+            # RPC succeeded but the account is absent ⇒ curve closed. Usually a
+            # real graduation/migration, but sanity-guard it: a genuine graduation
+            # raised tens of SOL, so an account-gone with negligible reserves is
+            # an anomalous/closed account, not a graduation (see MIN_GRADUATION_SOL).
             if t.had_data and not t.graduated:
-                t.graduated = True
-                t.ts_graduated = now
-                t.flag("graduated")
+                if t.max_sol_raised >= MIN_GRADUATION_SOL:
+                    t.graduated = True
+                    t.ts_graduated = now
+                    t.flag("graduated")
+                else:
+                    t.flag("anomalous_account_gone")
             continue
 
         met = curve_metrics(bc)
@@ -347,9 +359,14 @@ def poll_once(rpc_url: str, tracks: dict[str, LaunchTrack],
         if t.max_sol_raised >= STRONG_SOL:
             t.flag("strong_buying")
         if bc["complete"] and not t.graduated:
-            t.graduated = True
-            t.ts_graduated = now
-            t.flag("graduated")
+            if t.max_sol_raised >= MIN_GRADUATION_SOL:
+                t.graduated = True
+                t.ts_graduated = now
+                t.flag("graduated")
+            else:
+                # complete=true but negligible reserves ⇒ anomalous account,
+                # not a graduation (see MIN_GRADUATION_SOL). Record for review.
+                t.flag("anomalous_complete")
         if (now - t.created_at >= DEAD_QUIET_SEC
                 and t.max_sol_raised < DEAD_SOL):
             t.flag("dead(no_buying)")
