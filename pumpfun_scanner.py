@@ -557,6 +557,19 @@ def record_hot(launch: Launch, line: str, args,
     except OSError as e:  # noqa: PERF203
         logger.warning("hot-launch record failed: %s", e)
     if args.alert:
+        # Activity gate: a launch-time score can clear the bar on freshness +
+        # renounced authorities alone, so dead/low-activity launches (1-5 buys,
+        # ~$100 volume) would otherwise be pushed to Telegram. Require real
+        # trading before alerting; they still land in HOT_FILE for research.
+        min_ab = int(getattr(args, "min_alert_buys", 0) or 0)
+        min_av = float(getattr(args, "min_alert_volume_usd", 0.0) or 0.0)
+        if min_ab > 0 or min_av > 0:
+            alive = launch.buys >= min_ab and launch.volume_usd >= min_av
+            if not alive:
+                logger.info("telegram alert suppressed (dead/low-activity): "
+                            "%s buys=%d vol=$%.0f", launch.symbol,
+                            launch.buys, launch.volume_usd)
+                return True
         try:
             from alerts import TelegramAlerter
             TelegramAlerter().send(line)
@@ -766,6 +779,13 @@ def main(argv=None) -> int:
                    help="only record/alert launches scoring >= this (0 = every "
                         "launch); 70 = real buy pressure + volume + renounced "
                         "authorities — the 'worth watching' bar")
+    p.add_argument("--min-alert-buys", type=int, default=0,
+                   help="Telegram alert additionally requires >= this many buys "
+                        "(0 = off). Filters dead/low-activity launches that clear "
+                        "the score on freshness+renounced alone")
+    p.add_argument("--min-alert-volume-usd", type=float, default=0.0,
+                   help="Telegram alert additionally requires >= this 24h volume "
+                        "USD (0 = off). Filters dead/low-activity launches")
     p.add_argument("--json", action="store_true", help="JSON output lines")
     p.add_argument("--duration", type=float, default=0.0,
                    help="run for N seconds then exit (default 0 = run forever)")
