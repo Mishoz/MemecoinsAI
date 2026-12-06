@@ -43,3 +43,11 @@ On-chain data reliably identifies tokens to AVOID. It does NOT reliably identify
 - "Hold" means "did not crash >=50% within the 30-min window," NOT "went up a lot." Some holds are flat/dead, not winners.
 - Labels are SOL-based; mcap-based labels are unreliable near graduation (proxy collapses to 0).
 - Counts will shift as the tracker keeps collecting; re-run before acting on any number.
+
+## Refresh (2026-12-06 ~20:50, larger sample)
+Re-ran on the full dataset: 283 outcomes, **48 ACTIVE** (max SOL >= 2.0) -> **rug 36, hold 6, mid 4, graduate 2**. Overall rug rate holds at **75%**.
+- EDGE 1 is ROBUST: never-crashed (<50% dd) still **0/6 rug (100% hold)**; crashed **36/42 = 86% rug**. The defensive edge survived the bigger sample.
+- EDGE 2 high end: early DD >=60% now **19/22 = 86% rug** (was 94% at smaller n) — still the strongest avoid signal.
+- EDGE 3 unchanged: launch size still non-predictive (40-200 SOL bucket = 50% rug).
+- **Second confirmed graduation: SpaceX** (74.19 SOL, graduated in 141 s, 7 snapshots). Now 2 graduates / ~340 tracked launches — still well under 1%.
+- Social-signal join: still **0 joinable** (social cohort started 18:31, outcome cohort predates it; tracker restarted 20:44). Social capture logged 95 launches but only 16 metadata resolved / 13 with a link. Offensive social edge remains UNMEASURED.
