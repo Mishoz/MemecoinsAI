@@ -38,10 +38,23 @@ proxy) fed by PumpPortal `subscribeNewToken`. Clean dataset:
    0. The predictive signal is post-launch collapse behaviour, not how much was
    raised at launch.
 
+6. **Serial launchers rug 100% of the time (creator concentration).** Creators
+   were recovered from live + archived outcomes (457 mints). Of 30 active tokens
+   with a known creator, 4 creators had launched >=2 tokens each — 10 tokens
+   total, and ALL 10 rug (0 holds): EPzy7jrUmcvy (GREEN/BOUNCE/WASB),
+   32ksQ3ncccyP (bro/chuchu/chuchu), EWowkVWKpxQA (fomo x2), BRzx5juYNWZL
+   (Baxter/Tony). Single-token creators rug at 65% (n=20). So creator history
+   adds signal on top of the base rug rate. Note: these repeat-launch tokens are
+   all small (peak 2.2–5.1 SOL) — consistent with a "serial small-token farmer"
+   pattern rather than big-token ruggers.
+
 ## Caveats
 
 - n is small (~44 active) and the dataset is live/growing; counts shift as the
   tracker runs.
+- The serial-launcher finding rests on only 4 repeat creators (10 tokens) and
+  18 active tokens still lack a known creator (unresolved / not yet in any
+  outcome file). Treat the 100% figure as a strong hint, not a proven rate.
 - 4 of the 9 "holds" (kept>70%) are under-sampling artefacts — only 1–4
   snapshots, so kept=100% is unverified: COMB, Kaonashi, Miller, JACK.
 - **Metric disagreement:** L=ARP held 78.5% of peak SOL-raised but its mcap proxy
@@ -57,3 +70,6 @@ proxy) fed by PumpPortal `subscribeNewToken`. Clean dataset:
 - Watch the first ~15 minutes continuously. A >=60% drop inside the first 5
   minutes is a strong AVOID signal (~95% rug). A token that never collapses and
   holds steady SOL is a rare (~10%) clean hold, identifiable only after the fact.
+- Check the creator's launch history before considering a token. A creator who
+  has already rug-pulled recent launches is a strong avoid signal (10/10 rugs in
+  this sample vs 65% for first-time creators) — but the sample is tiny.
