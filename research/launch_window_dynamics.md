@@ -66,6 +66,21 @@ below is measured from launch on truly fresh pairs, not stale tokens.
    classifier, not an early trigger — the strongest real-time signal remains
    early drawdown, which is weaker.
 
+8. **First confirmed graduation — and it validates the sanity floor.** After
+   ~3.5 h / 332 mints, exactly ONE token graduated: Miller "The Miner"
+   (3dvngysxuPsTA3CYmWymQ5WP88U4hHWznchsAi4Bpump). It raised 77.49 SOL,
+   climbed to bonding-curve progress 0.98, then flipped to complete=True with
+   reserves drained to 0 (curve bought out, SOL moved to the DEX pool) ~306 s
+   (~5 min) after launch. DexScreener confirms the migration — it now trades on
+   PumpSwap and Meteora with liquidity. This is the opposite profile from the
+   four false graduations (0.00–0.03 SOL, never held reserves): Miller held
+   real reserves before completing, so the MIN_GRADUATION_SOL=10.0 floor
+   correctly let it through and correctly rejected the anomalies. Note: the
+   mcap proxy explodes near graduation (peak read 3957 SOL as real_token -> 0),
+   so mcap is unreliable in the final seconds — but SOL raised, progress, and
+   complete=True are unambiguous, and DexScreener corroborates. Graduation is
+   rare in this sample: 1 of ~332 (~0.3%).
+
 ## Caveats
 
 - n is small (~44 active) and the dataset is live/growing; counts shift as the
