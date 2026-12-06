@@ -177,6 +177,8 @@ class LaunchTrack:
     had_data: bool = False
     graduated: bool = False
     ts_graduated: Optional[float] = None
+    migration_seen: bool = False   # subscribeMigration fired (hint, not proof)
+    ts_migration: Optional[float] = None
     resolved: bool = False
     patterns: list = field(default_factory=list)
 
@@ -445,17 +447,26 @@ def handle_new_token(msg: object, tracks: dict[str, LaunchTrack], args) -> bool:
 
 
 def handle_migration(msg: object, tracks: dict[str, LaunchTrack]) -> bool:
-    """Best-effort graduation cross-check from subscribeMigration. Tested."""
+    """Record a subscribeMigration event as a graduation HINT, not proof.
+
+    PumpPortal's migration feed fires spuriously: COMB was flagged
+    'graduated' 0.9 s after create with 11.7 SOL raised and a ~$1.7k mcap,
+    yet DexScreener showed no graduated pool (still on the bonding curve).
+    So a migration event alone never sets graduated — it only records
+    migration_seen + a 'migration_event' flag. Graduation is confirmed only
+    by the bonding curve itself (complete=true or account gone) in poll_once.
+    Tested.
+    """
     if not isinstance(msg, dict):
         return False
     mint = msg.get("mint") or msg.get("baseMint") or msg.get("tokenMint")
     if isinstance(mint, str) and mint in tracks:
         t = tracks[mint]
-        if not t.graduated:
-            t.graduated = True
-            t.ts_graduated = time.time()
-            t.flag("graduated(migration)")
-            return True
+        if not t.migration_seen:
+            t.migration_seen = True
+            t.ts_migration = time.time()
+            t.flag("migration_event")
+        return True
     return False
 
 

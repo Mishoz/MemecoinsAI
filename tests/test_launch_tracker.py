@@ -156,13 +156,20 @@ def test_handle_new_token_ignores_non_create():
 # handle_migration
 # --------------------------------------------------------------------------
 
-def test_handle_migration_marks_graduated():
+def test_handle_migration_records_hint_not_graduation():
+    """A migration event alone is a HINT — it must NOT set graduated.
+
+    Regression: COMB was falsely 'graduated' by a spurious migration event
+    (11.7 SOL raised, ~$1.7k mcap, no graduated pool on DexScreener).
+    """
     tracks = {}
     lt.handle_new_token(_create_msg(), tracks, _args())
     mint = "TestMint1111111111111111111111111111111pump"
     assert lt.handle_migration({"mint": mint}, tracks) is True
-    assert tracks[mint].graduated is True
-    assert "graduated(migration)" in tracks[mint].patterns
+    assert tracks[mint].graduated is False        # hint only, not proof
+    assert tracks[mint].migration_seen is True
+    assert "migration_event" in tracks[mint].patterns
+    assert "graduated(migration)" not in tracks[mint].patterns
 
 
 def test_handle_migration_unknown_mint():
