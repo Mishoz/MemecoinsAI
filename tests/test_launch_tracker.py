@@ -188,3 +188,56 @@ def test_resolve_track_shape():
     assert row["final_mcap_sol"] == 40.0
     assert row["n_snapshots"] == 2
     assert row["graduated"] is False
+
+
+# --------------------------------------------------------------------------
+# poll_once — graduation inference (regression: RPC-failure vs account-gone)
+# --------------------------------------------------------------------------
+
+def test_poll_once_rpc_failure_does_not_mark_graduated(monkeypatch):
+    """A failed RPC batch (keys absent) must NOT infer graduation.
+
+    Regression: a single PublicNode 403 once marked every tracked launch
+    'graduated' because an absent key was conflated with a closed account.
+    """
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    t.had_data = True            # had a successful read before the failure
+    t.graduated = False
+    monkeypatch.setattr(lt, "read_bonding_curves", lambda url, keys: {})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert t.graduated is False
+    assert "graduated" not in t.patterns
+
+
+def test_poll_once_account_absent_marks_graduated(monkeypatch):
+    """RPC succeeded but the account is gone (key present, value None)
+    ⇒ curve closed ⇒ graduated."""
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    t.had_data = True
+    t.graduated = False
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {k: None for k in keys})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert t.graduated is True
+    assert "graduated" in t.patterns
+
+
+def test_poll_once_complete_flag_marks_graduated(monkeypatch):
+    """A successful read with complete=True marks the track graduated."""
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    key = t.bonding_key
+    bc = lt.decode_bonding_curve(make_curve(**KEYHAM, complete=1))
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert t.graduated is True
+    assert "graduated" in t.patterns

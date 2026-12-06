@@ -66,6 +66,7 @@ logger = logging.getLogger("launch_tracker")
 
 PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 DEFAULT_RPC = "https://solana-rpc.publicnode.com"
+FALLBACK_RPC = "https://api.mainnet-beta.solana.com"
 PORTAL_WS_URL = "wss://pumpportal.fun/api/data"
 BONDING_DISCRIMINATOR = bytes.fromhex("17b7f83760d8ac60")
 
@@ -208,7 +209,8 @@ def _rpc_call(url: str, method: str, params: list,
             return resp.get("result")
         except urllib.error.HTTPError as e:
             last = e
-            if e.code == 429:
+            if e.code in (429, 403):
+                # rate-limited / temporarily banned — back off like 429
                 time.sleep(min(2.0 * (2 ** i), 30.0))
                 continue
             time.sleep(1.0 * (i + 1))
@@ -246,6 +248,10 @@ def read_bonding_curves(rpc_url: str,
         chunk = keys[i:i + MAX_ACCOUNTS_PER_CALL]
         res = _rpc_call(rpc_url, "getMultipleAccounts",
                         [chunk, {"encoding": "base64"}])
+        if res is None and rpc_url != FALLBACK_RPC:
+            # primary endpoint failed (rate-limit/ban) — try the fallback
+            res = _rpc_call(FALLBACK_RPC, "getMultipleAccounts",
+                            [chunk, {"encoding": "base64"}])
         values = (res or {}).get("value") or []
         for key, val in zip(chunk, values):
             raw = _decode_account_data(val)
@@ -285,9 +291,14 @@ def poll_once(rpc_url: str, tracks: dict[str, LaunchTrack],
 
     traj_rows: list[dict] = []
     for (mint, t), key in zip(active, keys):
-        bc = curves.get(key)
+        if key not in curves:
+            # RPC failed for this batch (e.g. rate-limit) — infer nothing.
+            # Previously this was conflated with "account gone" and wrongly
+            # marked every tracked launch graduated on a single 403.
+            continue
+        bc = curves[key]
         if bc is None:
-            # Account gone after we had data ⇒ curve closed ⇒ graduated.
+            # RPC succeeded but the account is absent ⇒ curve closed ⇒ graduated.
             if t.had_data and not t.graduated:
                 t.graduated = True
                 t.ts_graduated = now
