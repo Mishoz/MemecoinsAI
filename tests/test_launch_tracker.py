@@ -1,0 +1,190 @@
+"""Offline tests for launch_tracker — decoding, metrics, message handlers.
+
+No network: decode_bonding_curve and curve_metrics are pure; handlers are
+tested with synthetic PumpPortal messages. Byte layout mirrors a live
+mainnet BondingCurve account sampled 2026-12-06.
+"""
+
+from __future__ import annotations
+
+import struct
+import time
+from types import SimpleNamespace
+
+import launch_tracker as lt
+
+DISC = bytes.fromhex("17b7f83760d8ac60")
+
+
+def make_curve(v_tok, v_sol, r_tok, r_sol, supply, complete=0):
+    return (DISC + struct.pack("<5Q", v_tok, v_sol, r_tok, r_sol, supply)
+            + bytes([1 if complete else 0]))
+
+
+# Live KEYHAM sample decoded from mainnet 2026-12-06.
+KEYHAM = dict(v_tok=746015293029036, v_sol=43149249579,
+              r_tok=466115293029036, r_sol=13149249579,
+              supply=1000000000000000)
+
+
+def _args(max_tracks=800):
+    return SimpleNamespace(max_tracks=max_tracks)
+
+
+# --------------------------------------------------------------------------
+# decode_bonding_curve
+# --------------------------------------------------------------------------
+
+def test_decode_live_sample():
+    bc = lt.decode_bonding_curve(make_curve(**KEYHAM))
+    assert bc is not None
+    assert bc["virtual_token"] == KEYHAM["v_tok"]
+    assert bc["real_sol"] == KEYHAM["r_sol"]
+    assert bc["total_supply"] == KEYHAM["supply"]
+    assert bc["complete"] is False
+
+
+def test_decode_complete_flag():
+    bc = lt.decode_bonding_curve(make_curve(**KEYHAM, complete=1))
+    assert bc is not None
+    assert bc["complete"] is True
+
+
+def test_decode_rejects_short():
+    assert lt.decode_bonding_curve(b"\x00" * 20) is None
+    assert lt.decode_bonding_curve(None) is None
+
+
+def test_decode_rejects_wrong_discriminator():
+    bad = b"\xff" * 8 + struct.pack("<5Q", *([0] * 5)) + b"\x00"
+    assert lt.decode_bonding_curve(bad) is None
+
+
+# --------------------------------------------------------------------------
+# curve_metrics
+# --------------------------------------------------------------------------
+
+def test_metrics_sol_raised_and_mcap():
+    bc = lt.decode_bonding_curve(make_curve(**KEYHAM))
+    assert bc is not None
+    m = lt.curve_metrics(bc)
+    assert abs(m["sol_raised"] - 13.149) < 0.01
+    # mcap proxy calibrated within ~6% of PumpPortal's 29.83 on this sample
+    assert 25.0 < m["mcap_sol"] < 32.0
+    assert 0.0 < m["progress"] < 1.0
+
+
+def test_metrics_zero_real_token_is_safe():
+    bc = lt.decode_bonding_curve(make_curve(
+        v_tok=0, v_sol=0, r_tok=0, r_sol=0, supply=1000000000000000))
+    assert bc is not None
+    m = lt.curve_metrics(bc)
+    assert m["mcap_sol"] == 0.0
+    # real_token=0 ⇒ nothing left on the curve ⇒ everything sold
+    assert m["progress"] == 1.0
+
+
+# --------------------------------------------------------------------------
+# handle_new_token
+# --------------------------------------------------------------------------
+
+def _create_msg(**over):
+    msg = {
+        "txType": "create",
+        "mint": "TestMint1111111111111111111111111111111pump",
+        "name": "Test Coin", "symbol": "TEST",
+        "traderPublicKey": "Creator111",
+        "bondingCurveKey": "BondKey111",
+        "marketCapSol": 30.0, "initialBuy": 100.0, "solAmount": 1.0,
+    }
+    msg.update(over)
+    return msg
+
+
+def test_handle_new_token_tracks_pump_mint():
+    tracks = {}
+    assert lt.handle_new_token(_create_msg(), tracks, _args()) is True
+    assert "TestMint1111111111111111111111111111111pump" in tracks
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    assert t.symbol == "TEST"
+    assert t.initial_mcap == 30.0
+    assert t.bonding_key == "BondKey111"
+
+
+def test_handle_new_token_rejects_non_pump():
+    tracks = {}
+    msg = _create_msg(mint="NotPumpMint111111111111111111111111111")
+    assert lt.handle_new_token(msg, tracks, _args()) is False
+    assert tracks == {}
+
+
+def test_handle_new_token_rejects_stock():
+    tracks = {}
+    msg = _create_msg(name="Apple xStock", symbol="AAPLx")
+    assert lt.handle_new_token(msg, tracks, _args()) is False
+    assert tracks == {}
+
+
+def test_handle_new_token_requires_bonding_key():
+    tracks = {}
+    msg = _create_msg(bondingCurveKey=None)
+    assert lt.handle_new_token(msg, tracks, _args()) is False
+    assert tracks == {}
+
+
+def test_handle_new_token_rejects_duplicate():
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    assert lt.handle_new_token(_create_msg(), tracks, _args()) is False
+    assert len(tracks) == 1
+
+
+def test_handle_new_token_respects_cap():
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args(max_tracks=1))
+    msg2 = _create_msg(mint="OtherMint2222222222222222222222222222222pump")
+    assert lt.handle_new_token(msg2, tracks, _args(max_tracks=1)) is False
+
+
+def test_handle_new_token_ignores_non_create():
+    tracks = {}
+    msg = _create_msg(txType="buy")
+    assert lt.handle_new_token(msg, tracks, _args()) is False
+
+
+# --------------------------------------------------------------------------
+# handle_migration
+# --------------------------------------------------------------------------
+
+def test_handle_migration_marks_graduated():
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    mint = "TestMint1111111111111111111111111111111pump"
+    assert lt.handle_migration({"mint": mint}, tracks) is True
+    assert tracks[mint].graduated is True
+    assert "graduated(migration)" in tracks[mint].patterns
+
+
+def test_handle_migration_unknown_mint():
+    tracks = {}
+    assert lt.handle_migration({"mint": "UnknownMint"}, tracks) is False
+
+
+# --------------------------------------------------------------------------
+# resolve_track
+# --------------------------------------------------------------------------
+
+def test_resolve_track_shape():
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = tracks["TestMint1111111111111111111111111111111pump"]
+    t.last_mcap = 40.0
+    t.last_sol_raised = 2.0
+    t.n_snapshots = 2
+    t.peak_mcap = 40.0
+    t.max_sol_raised = 2.0
+    row = lt.resolve_track(t, _args(), time.time() + 60)
+    assert row["symbol"] == "TEST"
+    assert row["final_mcap_sol"] == 40.0
+    assert row["n_snapshots"] == 2
+    assert row["graduated"] is False
