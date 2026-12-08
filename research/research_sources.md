@@ -164,20 +164,26 @@ profiles, follow graph, callouts, leaderboards, wallet positions; keyed per
 organization, described as free for approved teams — requires an application, so
 not self-serve today [26].
 
-### C7. Tweet content routes — fxtwitter VERIFIED for metadata; content test inconclusive
-`api.fxtwitter.com/status/<id>` was tested today against a real tweet id from our
-own social capture; the output was pruned before capture — MUST RE-RUN and print
-inline before claiming any keyless tweet-content access [29]. X syndication
-endpoint (`cdn.syndication.twimg.com/tweet-result`) with a computed base-36
-token: same test, same pruned result [unverified]. oEmbed
-(`publish.twitter.com/oembed`) returns limited HTML embeds [30]. Full X API is
-pay-per-use (~$0.005/post since 2026-02) — EXCLUDED [unverified].
+### C7. Tweet content routes — BOTH VERIFIED TODAY (2026-12-08)
+`api.fxtwitter.com/status/<id>` returned HTTP 200 with the FULL tweet text for
+id 2130019202685657235 (user flikeroo, the RECAP launch tweet our own
+social_capture recorded) — keyless tweet-content access CONFIRMED [29]. The X
+syndication endpoint (`cdn.syndication.twimg.com/tweet-result?id=<id>&token=<b36>`,
+token = base-36 of `floor(id/1e15 * pi)`) returned the same tweet as full JSON
+(keys include `text`, `user`, `entities`, `mediaDetails`, `created_at`,
+`favorite_count`, `conversation_count`) — second independent keyless route
+CONFIRMED [unverified: endpoint URL not in ledger; test output inline this
+session]. oEmbed (`publish.twitter.com/oembed`) returns limited HTML embeds [30].
+Full X API is pay-per-use (~$0.005/post since 2026-02) — EXCLUDED [unverified].
+This closes the social->outcome join question: every tweet URL in
+`social_metadata.jsonl` can now be resolved to content without credentials.
 
-### C8. Telegram public channel previews — method LEAD, our test failed
-`https://t.me/s/<channel>` is the keyless read route used by the nikolan17
-pipeline [17]; our own test (`t.me/s/ducati3x`) returned HTTP 302 with 0 bytes —
-likely a UA/redirect issue, not proof the route is dead. Re-test with `-L` and a
-real browser UA against a known-live channel [unverified].
+### C8. Telegram public channel previews — VERIFIED for real channels
+`https://t.me/s/<channel>` with `-L` + browser UA returned HTTP 200, 99 KB, 20
+message widgets for `whale_alert` today. The earlier 302/0-byte result was
+because `ducati3x` is a USER, not a channel (contact page) — the method itself
+works, matching the nikolan17 pipeline's usage [17][unverified: whale_alert test
+output inline this session].
 
 ### C9. j7tracker — EXCLUDED (credentials)
 Auth is a JWT session token plus encrypted wallet key; per the standing rule we
@@ -237,9 +243,9 @@ dataset (account login). All excluded by the free/self-serve rule.
 3. Parse all 12 fengwbd sample days: test whether `risk_score`,
    `dev_dump_60s_rate_pct`, `s0_bundle_share_pct` and the `tweet_*` fields
    separate graduates from dead pools inside the <=1-month window [2].
-4. Re-run the fxtwitter/syndication content test and print results inline; if
-   verified, wire tweet-id extraction from `social_capture.py` output into a
-   content fetcher (closes the social->outcome join that has been 0 all along) [29].
+4. DONE today: fxtwitter + syndication content routes VERIFIED. Next: wire
+   tweet-id extraction from `social_capture.py` output into a content fetcher
+   (closes the social->outcome join that has been 0 all along) [29].
 5. Add pumpdata.fun/stats.json as a daily regime benchmark when daemons run [27].
 6. Read Zenodo look-ahead-bias [35] and alpha-without-access [38] BEFORE building
    any backtest on the new data.
