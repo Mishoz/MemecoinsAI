@@ -208,15 +208,53 @@ ground truth anywhere in this document and are logged as EXCLUDED evidence in th
 
 ---
 
+## Profitability kill-test — RESULT: NEGATIVE
+
+Script: `Datasets/signal_profitability_test.py` (read-only). Entry t=120 s, exit t=600 s,
+fees 2%/leg (1% pump.fun + 1% slippage). Same leak-free 70/30 split.
+
+| cohort | n | graduation | median gross | mean gross | net median | frac + |
+|---|---|---|---|---|---|---|
+| SIGNAL (skilled early buyer) | 1,704 | 10.50% | **−1.66%** | **−0.45%** | −5.66% | 19.3% |
+| BASELINE (no skilled early buyer) | 174,540 | 1.99% | 0.00%* | −0.89% | −4.00% | 7.9% |
+
+*baseline median 0.00% is the dead-coin carry-forward artifact (frozen prices), not a real
+flat return.
+
+Signal cohort split by graduation: **graduated (n=179) → +59.89% median**; not graduated
+(n=1,525) → −3.31% median.
+
+**Interpretation.** The signal's *expected return is negative* (mean −0.45% gross ≈ −2.45%
+net). The 5.4× graduation lift does **not** convert into a profit lift: the only money is
+in the 10.5% graduated tail, which is more than offset by the 89.5% that lose. This is the
+corpus-level confirmation of F24 (graduation is a bonding-curve milestone, not a quality or
+profit signal) applied to the strongest identification signal the project has found.
+
+**Verdict: the skilled-early-buyer signal is NOT an offensive edge.** It is an
+identification/avoidance signal at best. This is the **7th independent negative** on a
+buy-side offensive edge.
+
+---
+
 ## Conclusion and next gate
 
-- The **skilled-early-buyer confluence signal (A2/C1)** is the strongest candidate the
-  project has found and it survives basic confounder controls at ~1.3×–4.3×.
-- It is an **identification** signal, not a proven profit. The mandatory next step is a
-  **profitability kill-test**: model entry at the signal (skilled early buyer present,
-  high-attention stratum), apply fees/slippage/latency, and measure real P&L vs the
-  −5.9% graduation≠profit baseline. Given F24, the prior is negative.
-- The **bundle-cluster claim (A4/C2) did not replicate** and stays open.
+- The **skilled-early-buyer confluence signal (A2/C1)** is the strongest *identification*
+  signal found (raw 5.4×–20× graduation lift; ~1.3×–4.3× after confounder controls), but the
+  **profitability kill-test is NEGATIVE** (mean −0.45% gross). It is not tradeable.
+- The **bundle-cluster claim (A4/C2) did not replicate** (inverted) and stays open.
+- **No profitable offensive buy-side edge has been confirmed in any data examined.** The
+  honest conclusion is that edge, if it exists here, is not a simple buy-side feature of
+  launch microstructure. Next directions: (a) the sell/avoid side ("get out before they get
+  out"), (b) fresh datasets with different subjects (red_pump social presence), (c) more
+  sources — per the current scope of *finding the edge and gathering sources for it*.
 
 *This document uses internal corpus data for all quantitative results; the only external
 sources are the Orangie transcripts [43]–[50], cited for claims only.*
+
+## Sources
+
+[43] https://www.youtube.com/watch?v=snLPN-KKHrg — Orangie: Beginners Guide To Memecoin Trading in 2026 (FREE COURSE)
+[46] https://www.youtube.com/watch?v=CNx4I-ySEp4 — Orangie: How To Get Rich Trading Memecoins (2025)
+[48] https://www.youtube.com/watch?v=gi-qv-Q19d8 — Orangie: How To Find INSIDER Wallets Trading SOLANA MEMECOINS
+[49] https://www.youtube.com/watch?v=Q0gu9yH2O0s — Orangie: How To COPY Good Solana Memecoin Traders | Tracking Wallets
+[50] https://www.youtube.com/watch?v=SMq_68sHoEQ — Orangie: How To Find Insider Wallet Candidates + Copy Trading Setup (2026)
