@@ -86,11 +86,16 @@ class PumpWatcher:
     """
 
     def __init__(self, pump_sol: float, window_sec: float, cooldown_sec: float,
-                 max_subs: int):
+                 max_subs: int, min_grad_sol: float = 10.0):
         self.pump_sol = pump_sol
         self.window_sec = window_sec
         self.cooldown_sec = cooldown_sec
         self.max_subs = max_subs
+        # Graduation sanity floor (mirrors pumpfun_scanner.MIN_GRADUATION_SOL).
+        # Buying out the bonding curve needs tens of SOL, so a complete=true flip
+        # with negligible real_sol is an ANOMALOUS account (stale/reused curve),
+        # not a real graduation. Guarded so false positives don't pollute alerts.
+        self.min_grad_sol = min_grad_sol
         self.subs: "OrderedDict[str, dict]" = OrderedDict()
         self.sub_to_bc: dict[int, str] = {}     # ws subscription id -> bonding curve
         self.req_to_bc: dict[int, str] = {}     # request id -> bonding curve
@@ -136,9 +141,15 @@ class PumpWatcher:
         # graduation: complete flips 0 -> 1
         if complete and not st["was_complete"] and st["mint"] not in self.graduated:
             st["was_complete"] = True
-            self.graduated.add(st["mint"])
-            return {"kind": "graduation", "mint": st["mint"], "symbol": st["symbol"],
-                    "bonding_curve": bc, "real_sol": real_sol / 1e9, "ts": ts}
+            real_sol_lamports = real_sol
+            if real_sol_lamports / 1e9 >= self.min_grad_sol:
+                self.graduated.add(st["mint"])
+                return {"kind": "graduation", "mint": st["mint"], "symbol": st["symbol"],
+                        "bonding_curve": bc, "real_sol": real_sol_lamports / 1e9, "ts": ts}
+            # complete flipped but reserves are negligible -> anomalous account,
+            # not a real graduation. Record it as such (no graduated-set insert).
+            return {"kind": "grad_anomaly", "mint": st["mint"], "symbol": st["symbol"],
+                    "bonding_curve": bc, "real_sol": real_sol_lamports / 1e9, "ts": ts}
         return self._check_pump(bc, st, ts)
 
     def _check_pump(self, bc: str, st: dict, ts: float) -> dict | None:
@@ -174,6 +185,10 @@ def format_event(ev: dict) -> str:
     if ev["kind"] == "graduation":
         return (f"[GRADUATION] {ev['symbol']} completed its bonding curve at {ts} UTC "
                 f"(real_sol={ev['real_sol']:.2f}) mint={ev['mint']} [research/dry-run]")
+    if ev["kind"] == "grad_anomaly":
+        return (f"[GRAD-ANOMALY] {ev['symbol']} flipped complete at {ts} UTC but real_sol="
+                f"{ev['real_sol']:.2f} < floor -> anomalous account, NOT a real "
+                f"graduation; mint={ev['mint']} [research/dry-run]")
     return (f"[PUMP-WATCH] {ev['symbol']} real-SOL +{ev['rise_sol']:.2f} in "
             f"{ev['window_sec']:.0f}s -> {ev['real_sol']:.2f} SOL "
             f"(v_sol={ev['v_sol']:.2f}) at {ts} UTC mint={ev['mint']} [research/dry-run]")
@@ -352,6 +367,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="sliding window (seconds) for the pump rise")
     p.add_argument("--cooldown", type=float, default=60.0,
                    help="min seconds between pump alerts per token")
+    p.add_argument("--min-grad-sol", type=float, default=10.0,
+                   help="real-SOL floor for a real graduation; below it the complete "
+                        "flip is reported as GRAD-ANOMALY, not GRADUATION")
     p.add_argument("--duration", type=float, default=0.0,
                    help="run for N seconds then exit (0 = forever)")
     p.add_argument("--alert", action="store_true",
@@ -372,10 +390,12 @@ def main(argv: list[str] | None = None) -> int:
             "tool": "pump_sniffer", "rpc": args.rpc, "ws_url": args.ws_url,
             "max_subs": args.max_subs, "pump_sol": args.pump_sol,
             "pump_window": args.pump_window, "cooldown": args.cooldown,
+            "min_grad_sol": args.min_grad_sol,
             "duration": args.duration, "alert": args.alert,
             "alert_log": str(ALERT_LOG), "mode": "read-only research"}, indent=2))
         return 0
-    watcher = PumpWatcher(args.pump_sol, args.pump_window, args.cooldown, args.max_subs)
+    watcher = PumpWatcher(args.pump_sol, args.pump_window, args.cooldown, args.max_subs,
+                          args.min_grad_sol)
     rpc = SolanaRPC(args.rpc)
     queue: asyncio.Queue = asyncio.Queue(maxsize=500)
     stop = asyncio.Event()
