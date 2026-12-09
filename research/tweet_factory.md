@@ -51,6 +51,33 @@ result. Recorded for the content-join follow-up: when `tweet_fetch.py` completes
 (2,147 tweets), we can test whether factory-batch tweets differ in content
 (templated text, same author across mints) from organic single-use tweets.
 
+## Finding F17 — factory batches are 87% dead: a clean NEGATIVE filter (outcome-tested)
+
+Joining the tweet-reuse classes to live outcomes (graduated / dead / rug-dump
+labels from `patterns`):
+
+| class | n | graduated | dead | rug/dump |
+|---|---|---|---|---|
+| organic (1 unique tweet) | 370 | 0.5% | 58.1% | 33.5% |
+| recycled (2–4 mints) | 113 | 2.7% | 73.5% | 15.9% |
+| **factory (≥5 mints share a tweet)** | **92** | **1.1%** | **87.0%** | **0.0%** |
+| no tweet | 3,915 | 0.8% | 81.6% | 12.1% |
+
+A launch whose tweet is sprayed across ≥5 mints is **87% dead** — the worst
+outcome of any class, and 0% rug/dump (they are dead on arrival, so they never
+trade enough to rug). 65 distinct factory URLs cover 1,023 mints; the largest
+are carrypools (167 and 121 mints), InfiniteCallout (58), pumpchydotfun (29).
+This is a clean, cheap **negative filter**: tweet-URL reuse ≥5 mints marks a
+bundler/factory batch that is almost certainly instantly dead. It is NOT an
+offensive edge (factory graduation is 1.1%, n=1).
+
+The sharper reading is the inverse: **organic (unique-tweet) launches are the
+LEAST dead (58.1%) but the MOST rug-prone (33.5%)** — consistent with the
+postmortem's "followers were the exit." A real social presence means the coin
+stays alive long enough to be rugged, while factory/no-social coins die
+immediately. So social presence trades instant-death risk for rug risk; it does
+not predict graduation (organic grad 0.5% vs no-tweet 0.8%).
+
 ## Caveats
 
 - Graduation counts are tiny (4 vs 22); presence differences are directional.
