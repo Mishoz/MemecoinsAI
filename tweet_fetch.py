@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -58,15 +59,23 @@ def loaded() -> set[str]:
     return done
 
 
-def fetch(tid: str) -> dict | None:
+def fetch(tid: str) -> dict:
+    """Return one record. A 404 (deleted/unavailable tweet) is a VALID outcome
+    recorded as {"error": "deleted"} — NOT a transient failure. Transient errors
+    (timeout, 429, 5xx, connection) raise so the caller can count them."""
     url = "https://api.fxtwitter.com/status/" + tid
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        j = json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            j = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {"tweet_id": tid, "error": "deleted", "http": 404}
+        raise  # transient — caller counts it toward MAX_FAILS
     if j.get("code") != 200:
-        return None
+        raise RuntimeError(f"api_{j.get('code')}")
     t = j.get("tweet") or {}
-    u = t.get("user") or {}
+    u = t.get("author") or {}  # fxtwitter nests author under "author", not "user"
     media = t.get("media") or {}
     return {
         "tweet_id": tid,
@@ -78,7 +87,7 @@ def fetch(tid: str) -> dict | None:
         "retweets": t.get("retweets"),
         "replies": t.get("replies"),
         "views": t.get("views"),
-        "is_note": bool(t.get("note")),
+        "is_note": bool(t.get("is_note_tweet")),
         "media": bool(media.get("all") or media.get("photos") or media.get("videos")),
     }
 
@@ -104,22 +113,21 @@ def main(argv: list[str] | None = None) -> None:
     fails = 0
     with OUT.open("a") as out:
         for i, tid in enumerate(todo):
+            stop = False
             try:
                 rec = fetch(tid)
-                if rec is None:
-                    out.write(json.dumps({"tweet_id": tid, "error": "non-200"}) + "\n")
-                else:
-                    rec["mints"] = ids[tid][:3]
-                    out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                rec["mints"] = ids[tid][:3]
             except Exception as e:  # noqa: BLE001 — research tool, keep going
                 fails += 1
-                out.write(json.dumps({"tweet_id": tid, "error": type(e).__name__}) + "\n")
-                if fails > MAX_FAILS:
-                    print(f"too many failures ({fails}), stopping", flush=True)
-                    break
+                rec = {"tweet_id": tid, "error": type(e).__name__}
+                stop = fails > MAX_FAILS
+            out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             if (i + 1) % 50 == 0:
                 out.flush()
-                print(f"{i + 1}/{len(todo)} fetched", flush=True)
+                print(f"{i + 1}/{len(todo)} fetched ({fails} transient fails)", flush=True)
+            if stop:
+                print(f"too many transient failures ({fails}), stopping", flush=True)
+                break
             time.sleep(RATE_SEC)
         out.flush()
     print("done", flush=True)
