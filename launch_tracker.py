@@ -76,7 +76,7 @@ OUTCOME_FILE = DATA_DIR / "launch_outcomes.jsonl"
 
 LAMPORTS_PER_SOL = 1e9
 TOKEN_DECIMALS = 1e6          # pump.fun mints use 6 decimals
-MAX_ACCOUNTS_PER_CALL = 100   # Solana getMultipleAccounts practical batch cap
+MAX_ACCOUNTS_PER_CALL = 10   # publicnode rejects getMultipleAccounts batches >10 (HTTP 403); verified live 2026-12-09. mainnet-beta fallback accepts >=100.
 
 # Launch-window pattern thresholds (tunable; documented, no black box)
 PUMP_PCT = 20.0       # mcap +20% over launch  → "pump"
