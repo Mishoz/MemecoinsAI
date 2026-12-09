@@ -57,10 +57,15 @@ from pumpfun_scanner import (
     is_pump_mint,
     looks_like_tokenized_stock,
 )
+# Creator/deployer reputation (F18-F20): tag alerts from known serial-rug
+# deployers. Read-only consultation of a store built from launch outcomes.
+from creator_history import CreatorHistory
 
 logger = logging.getLogger("pump_sniffer")
 
 ALERT_LOG = Path(__file__).resolve().parent / "data" / "pump_alerts.log"
+# Launch outcomes written by launch_tracker.py; source for creator reputation.
+OUTCOMES = Path(__file__).resolve().parent / "data" / "launch_outcomes.jsonl"
 # publicnode's WS endpoint mirrors its HTTPS RPC host.
 DEFAULT_WS = "wss://solana-rpc.publicnode.com"
 
@@ -102,7 +107,8 @@ class PumpWatcher:
         self.alerted: dict[str, float] = {}     # mint -> last pump alert ts
         self.graduated: set[str] = set()        # mints already reported graduated
 
-    def add(self, bonding_curve: str, mint: str, symbol: str) -> str | None:
+    def add(self, bonding_curve: str, mint: str, symbol: str,
+            creator: str = "") -> str | None:
         """Register a bonding curve; evict the least-recently-active if full.
 
         Returns the evicted bonding curve (so the caller can unsubscribe), or None.
@@ -116,7 +122,7 @@ class PumpWatcher:
             self.sub_to_bc = {k: v for k, v in self.sub_to_bc.items() if v != evicted}
             break
         self.subs[bonding_curve] = {
-            "mint": mint, "symbol": symbol,
+            "mint": mint, "symbol": symbol, "creator": creator,
             "hist": deque(maxlen=2048),   # (ts, real_sol, v_sol, complete)
             "sub_id": None, "was_complete": False,
         }
@@ -145,10 +151,12 @@ class PumpWatcher:
             if real_sol_lamports / 1e9 >= self.min_grad_sol:
                 self.graduated.add(st["mint"])
                 return {"kind": "graduation", "mint": st["mint"], "symbol": st["symbol"],
+                        "creator": st.get("creator", ""),
                         "bonding_curve": bc, "real_sol": real_sol_lamports / 1e9, "ts": ts}
             # complete flipped but reserves are negligible -> anomalous account,
             # not a real graduation. Record it as such (no graduated-set insert).
             return {"kind": "grad_anomaly", "mint": st["mint"], "symbol": st["symbol"],
+                    "creator": st.get("creator", ""),
                     "bonding_curve": bc, "real_sol": real_sol_lamports / 1e9, "ts": ts}
         return self._check_pump(bc, st, ts)
 
@@ -174,28 +182,47 @@ class PumpWatcher:
             return None
         self.alerted[mint] = ts
         return {"kind": "pump", "mint": mint, "symbol": st["symbol"],
+                "creator": st.get("creator", ""),
                 "bonding_curve": bc, "rise_sol": round(rise, 3),
                 "window_sec": round(ts - base[0], 1),
                 "real_sol": round(now_rs / 1e9, 3), "v_sol": round(now_vs / 1e9, 3),
                 "ts": ts}
 
 
-def format_event(ev: dict) -> str:
+def format_event(ev: dict, tag: str = "") -> str:
     ts = time.strftime("%H:%M:%S", time.gmtime(ev["ts"]))
     if ev["kind"] == "graduation":
         return (f"[GRADUATION] {ev['symbol']} completed its bonding curve at {ts} UTC "
-                f"(real_sol={ev['real_sol']:.2f}) mint={ev['mint']} [research/dry-run]")
+                f"(real_sol={ev['real_sol']:.2f}) mint={ev['mint']}{tag} [research/dry-run]")
     if ev["kind"] == "grad_anomaly":
         return (f"[GRAD-ANOMALY] {ev['symbol']} flipped complete at {ts} UTC but real_sol="
                 f"{ev['real_sol']:.2f} < floor -> anomalous account, NOT a real "
-                f"graduation; mint={ev['mint']} [research/dry-run]")
+                f"graduation; mint={ev['mint']}{tag} [research/dry-run]")
     return (f"[PUMP-WATCH] {ev['symbol']} real-SOL +{ev['rise_sol']:.2f} in "
             f"{ev['window_sec']:.0f}s -> {ev['real_sol']:.2f} SOL "
-            f"(v_sol={ev['v_sol']:.2f}) at {ts} UTC mint={ev['mint']} [research/dry-run]")
+            f"(v_sol={ev['v_sol']:.2f}) at {ts} UTC mint={ev['mint']}{tag} [research/dry-run]")
 
 
-def emit_alert(ev: dict, alert: bool) -> None:
-    line = format_event(ev)
+def creator_tag(ev: dict, creator_hist: "CreatorHistory | None") -> str:
+    """Research marker for known serial-rug deployers (F18-F20). Pure — testable.
+
+    Returns ' [serial-rug-creator]' when the event's creator is already on record
+    with >= SERIAL_RUG_MIN_LAUNCHES prior launches and zero graduates, else ''.
+    Fails open: a missing creator or history never suppresses or breaks detection.
+    """
+    creator = ev.get("creator") or ""
+    if not creator or creator_hist is None:
+        return ""
+    try:
+        if creator_hist.is_serial_rug(creator):
+            return " [serial-rug-creator]"
+    except Exception:  # noqa: BLE001 — tagging must never break detection
+        return ""
+    return ""
+
+
+def emit_alert(ev: dict, alert: bool, creator_hist: "CreatorHistory | None" = None) -> None:
+    line = format_event(ev, creator_tag(ev, creator_hist))
     logger.info("%s", line)
     try:
         ALERT_LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +268,8 @@ async def portal_task(watcher: PumpWatcher, queue: asyncio.Queue, rpc: SolanaRPC
                     symbol = msg.get("symbol") or ""
                     if looks_like_tokenized_stock(name, symbol):
                         continue
+                    # Deployer wallet (creator) — used for reputation tagging (F18-F20).
+                    creator = msg.get("traderPublicKey") or ""
                     ev = await asyncio.to_thread(_decode_bonding, rpc, sig)
                     if not ev:
                         continue
@@ -249,7 +278,8 @@ async def portal_task(watcher: PumpWatcher, queue: asyncio.Queue, rpc: SolanaRPC
                             queue.get_nowait()
                         except asyncio.QueueEmpty:
                             pass
-                    queue.put_nowait((ev["bonding_curve"], ev["mint"], ev["symbol"]))
+                    queue.put_nowait((ev["bonding_curve"], ev["mint"], ev["symbol"],
+                                      creator))
                     logger.debug("queued %s (%s) bc=%s", symbol, mint[:8],
                                  ev["bonding_curve"][:8])
         except (websockets.exceptions.WebSocketException, OSError) as e:
@@ -281,7 +311,8 @@ def _decode_bonding(rpc: SolanaRPC, sig: str, tries: int = 6) -> dict | None:
 
 
 async def subscriber_task(watcher: PumpWatcher, queue: asyncio.Queue,
-                          ws_url: str, stop: asyncio.Event, alert: bool) -> None:
+                          ws_url: str, stop: asyncio.Event, alert: bool,
+                          creator_hist: "CreatorHistory | None" = None) -> None:
     """publicnode WS: subscribe bonding curves, consume reserve pushes, alert."""
     backoff = 1.0
     req_id = 0
@@ -306,8 +337,8 @@ async def subscriber_task(watcher: PumpWatcher, queue: asyncio.Queue,
                     for _ in range(25):
                         if queue.empty():
                             break
-                        bc, mint, symbol = queue.get_nowait()
-                        evicted = watcher.add(bc, mint, symbol)
+                        bc, mint, symbol, creator = queue.get_nowait()
+                        evicted = watcher.add(bc, mint, symbol, creator)
                         if evicted is not None:
                             old = watcher.subs.get(evicted)
                             old_sub = (old or {}).get("sub_id")
@@ -344,7 +375,7 @@ async def subscriber_task(watcher: PumpWatcher, queue: asyncio.Queue,
                     ev = watcher.on_update(sub_id, parsed["real_sol"], parsed["v_sol"],
                                            parsed["complete"], time.time())
                     if ev:
-                        emit_alert(ev, alert=alert)
+                        emit_alert(ev, alert=alert, creator_hist=creator_hist)
         except (websockets.exceptions.WebSocketException, OSError) as e:
             logger.warning("subscriber WS error: %s; reconnect in %.0fs", e, backoff)
             await asyncio.sleep(backoff)
@@ -400,11 +431,22 @@ def main(argv: list[str] | None = None) -> int:
     queue: asyncio.Queue = asyncio.Queue(maxsize=500)
     stop = asyncio.Event()
 
+    # Creator reputation snapshot (F18-F20): built once from launch outcomes so
+    # pump/graduation alerts can be tagged for known serial-rug deployers. The
+    # sniffer only READS this store; launch_tracker.py owns the outcomes file.
+    creator_hist = None
+    try:
+        creator_hist = CreatorHistory.build_from_outcomes(OUTCOMES)
+        logger.info("creator history: %d creators loaded from %s",
+                    len(creator_hist.records), OUTCOMES.name)
+    except Exception as e:  # noqa: BLE001 — detection must not depend on tagging
+        logger.warning("creator history unavailable (%s); creator tagging disabled", e)
+
     async def runner():
         tasks = [
             asyncio.create_task(portal_task(watcher, queue, rpc, stop)),
             asyncio.create_task(subscriber_task(watcher, queue, args.ws_url, stop,
-                                                args.alert)),
+                                                args.alert, creator_hist)),
         ]
         if args.duration > 0:
             await asyncio.sleep(args.duration)
