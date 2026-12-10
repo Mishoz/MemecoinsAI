@@ -38,13 +38,22 @@ check: 339,059 mints (39.4%) sit in [29.9, 30.1] SOL (median 30.000000006 — a 
 starting cap), but the column is *not* destroyed the way `final_market_cap_sol` was (46% pinned there);
 real variance spans min 1.39 → max 2000 SOL, nulls = 0.
 
-**Artifact checks (T13b, `redpump_mcap_timing.py`) — both ruled out:**
-- *Instant bundling:* the fraction of graduates with `event_minutes ≤ 1` does **not** rise with mcap
-  (0.24–0.50 across buckets, no monotonic trend; 100+ = 0.50, 40–60 = 0.24). The lift is not a
-  bundling artifact specific to high mcap. (Instant graduations do occur corpus-wide at 24–50%.)
-- *Reverse causation via detection lag:* median `detection_lag_min` is <1 min for every bucket
-  (0.46–0.69), so `initial_market_cap_sol` is observed essentially **at launch** — a high value is not
-  a stale/contemporaneous artifact of minutes of prior pumping.
+**Artifact checks (T13b, `redpump_mcap_timing.py`) — audited and corrected 2026-12-10 (T21).**
+Column definitions recovered from the script: `instantFrac` = the fraction of a bucket's *graduates*
+with `event_minutes ≤ 1` (conditioned on graduating, **not** a per-token rate); `grad%`/`gd%` are
+whole-bucket rates; `medDetLag`/`medObs` are medians over all rows.
+- *Reverse causation via detection lag — substantiated.* Median `detection_lag_min` is <1 min for every
+  bucket (0.46–0.69) and uniform, so `initial_market_cap_sol` is observed essentially **at launch**; a
+  high value is not a stale artifact of minutes of prior pumping, and lag does not differentially inflate
+  the 100+ bucket.
+- *Instant bundling — softened from "ruled out" to "not solely responsible."* `instantFrac` ranges
+  0.24–0.50 with no monotonic trend, but the 100+ bucket carries the **highest** instant fraction
+  (0.50 — half its graduates are instant), so bundling cannot be declared absent. What survives:
+  excluding instant (≤1 min) graduates, the dose-response still rises monotonically
+  (grad% × (1−instantFrac) ≈ 0.03% → 0.03% → 0.02% → 0.21% → 1.77% → **2.36%** at 100+), so the lift
+  is not *purely* a bundling artifact. Measurement caveat: `event_minutes` median is 1.0 and
+  `observable_minutes` median is 1.5 in **every** bucket — red_pump graduations are near-instant within
+  a very short observation window by construction, which is a property of the dataset itself.
 
 `event` (1,651) vs `graduation_detected` (1,604): the latter is a strict subset (47-row gap, as noted
 in F25); per-bucket rates track within ~0.1pp.
@@ -56,10 +65,12 @@ in F25); per-bucket rates track within ~0.1pp.
    datasets clearly measure `initial_market_cap_sol` at different points or populations.
 2. **Mechanism is attention/momentum, not quality.** A high launch mcap means substantial early SOL
    inflow. This is the same known story as F21/F37: graduation predicts *attention*, not *return*.
-3. **Profitability is untestable here and doubtful.** red_pump carries no price trajectories, and the
-   high-mcap cohort does not exist in the corpus (so it cannot be joined to corpus price data). Given
-   F37 (post-graduation median −94%), buying an already-expensive token very likely still dumps.
-   **Recorded as a deliberate gap** — the P&L number is missing, not favourable.
+3. **Profitability was tested later and came back NEGATIVE (F43, T19).** The original version of this
+   note recorded profitability as "untestable here and doubtful" — a deliberate gap. T19 closed that gap
+   with the weakest available proxy (final/initial market-cap multiple, ceiling stated in F43): the 100+
+   cohort's mean multiple is **0.946 vs 0.983 for the baseline** despite the ~33× graduation lift — the
+   signal cohort loses *more* on average. See `research/high_mcap_profitability.md` (commit `11896e5`).
+   The lift is identification, definitively not profit.
 
 ### F40 — `description_length`: modest non-monotonic "Goldilocks" lift (clean launch attribute)
 
@@ -103,21 +114,23 @@ deciding information is not observable at the decision point.*
 - `initial_market_cap_sol` measurement point is uncertain: 39.4% pinned at a design-default 30.0, and
   the column's distribution is irreconcilable with the corpus's. It may be an early-window (post-first-buy)
   mcap rather than a true at-launch value, despite T13b's <1-min detection lag.
-- F39 and F40 are **identification only**; neither was profitability-tested (no price trajectories in
-  red_pump; no corpus counterpart for the high-mcap cohort). Both are recorded as deliberate gaps.
+- F39 and F40 are **identification only**. F39's profitability was subsequently tested (F43/T19, weak
+  mcap-multiple proxy) and came back **negative**; F40 remains profitability-untested (red_pump carries
+  no price trajectories; no corpus counterpart for these cohorts) — recorded as a deliberate gap.
 - The 51–200-char description bucket's non-monotonic neighbours (3–50 below base) are unexplained.
 - Graduation is a bonding-curve milestone, not a quality/return signal (F37): a graduation-rate lift
   does not imply profit.
 
 ## What this changes
 
-This is the **eighteenth probe with no confirmed offensive buy-side edge.** It does, however, add two
-durable lessons: (1) the most impressive-looking lift in the entire search (28×) is most likely a
-measurement/attention artifact on a population the live feed does not observe — reinforcing that
-graduation-rate lifts ≠ profit; (2) `description_length` 51–200 chars is a clean, true-launch-time
-"effort" proxy with a modest replicable lift, worth carrying as a weak tie-breaker in any future
-scoring model, though nowhere near an edge on its own. The shortlist and the "no edge yet" verdict
-are unchanged.
+This is the **eighteenth probe with no confirmed offensive buy-side edge**, and its follow-up F43 (T19)
+later confirmed the negative on the profit side directly. It does, however, add two durable lessons:
+(1) the most impressive-looking lift in the entire search (28×) is an attention/identification artifact —
+F43 measured the same cohort *losing* money on average (mean mcap multiple 0.946 vs 0.983 baseline)
+despite the lift, "identification ≠ profit" in its purest form; (2) `description_length` 51–200 chars is
+a clean, true-launch-time "effort" proxy with a modest replicable lift, worth carrying as a weak
+tie-breaker in any future scoring model, though nowhere near an edge on its own. The shortlist and the
+"no edge yet" verdict are unchanged.
 
 ## Sources
 
