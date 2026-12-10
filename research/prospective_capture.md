@@ -1,0 +1,89 @@
+# Prospective launch-era capture (T39) — pump_sniffer live + a Dec 9 coverage observation (F65)
+
+**Sources:** internal capture only (`data/pump_alerts.log`, `data/launch_outcomes.jsonl`,
+`data/launch_trajectories.jsonl`, `data/pumpfun_seen.json`). No external sources; nothing added to
+the citations ledger (internal-only note). Probe `Datasets/t39_prospective_capture.py` (read-only,
+local data only, no RPC); output `Datasets/t39_out.txt`.
+
+**Window:** live capture, 2026-12-06 → 2026-12-10 UTC. The alert feed spans 2026-12-09 → 12-10.
+
+## Question
+
+F61 (`capture_infrastructure.md`) concluded the on-chain launch era is NOT minable retrospectively
+for the graduate class (0/48 grads' launch eras reachable vs 219/250 non-grads) and named
+**prospective capture** as the only viable path. T39 asks: is a prospective launch-era capture path
+already available in the repo, is it running, and what does it see that the retrospective stack
+(pumpfun_scanner → launch_tracker → launch_outcomes) does not?
+
+## What is live (the PoC)
+
+`pump_sniffer.py` already implements prospective launch-era capture: it subscribes to PumpPortal
+`subscribeNewToken` (create-events), decodes each create event, and `accountSubscribe`s the mint's
+bonding-curve account over WebSocket, watching SOL reserves update push-style. It flags rapid
+real-SOL inflows (pumps) and bonding-curve completions (graduations) in near-real-time. Read-only,
+log-only by default (no Telegram unless `--alert`).
+
+Config (dry-run): max_subs=120, pump threshold 2.0 SOL / 20 s window, cooldown 60 s, graduation
+floor 10 SOL, WS `wss://solana-rpc.publicnode.com`.
+
+**Launched log-only 2026-12-10 (~10:15 local / 08:15 UTC), python child pid 1080098** — the
+prospective event feed is now LIVE, complementing:
+
+- `pumpfun_scanner.py` (create-events firehose → seen set / hot log),
+- `launch_tracker.py` (bonding-curve STATE at ~23 s cadence → trajectories/outcomes),
+- `social_capture.py` (metadata).
+
+Key limitation: `pump_sniffer` keeps each curve's reserve trajectory in an in-memory deque
+(maxlen 2048) and detects graduation/pump on the push, but persists only a one-line alert to
+`pump_alerts.log` — the fine-grained sub-23 s launch-era trajectory is observed and then discarded.
+Persisting it is the natural next step IF the event feed proves informative; it is not done here.
+
+## F65 — A Dec 9 coverage observation: the prospective feed saw launch-era mints the retrospective stack lacks
+
+A join of `pump_alerts.log` (220 unique alerted mints, Dec 9–10) against the retrospective stack:
+
+- Only **26/220 (12%)** alerted mints are in `launch_outcomes`; **194 are not**.
+- Of the 194, **139 are absent from `launch_trajectories.jsonl` too** (tracker never saw them); 55
+  have trajectory rows but no outcome row.
+- `pumpfun_scanner`'s seen set (`pumpfun_seen.json`) contains **115** of the unjoined mints — the
+  scanner firehose saw them, but no outcome was written.
+- Outcomes' `created_at` day distribution is anomalously thin on Dec 9: **604** outcomes vs
+  **1,581 / 1,848** on Dec 7 / Dec 8.
+
+Reading: pump_sniffer's `subscribeNewToken` feed observed a set of Dec 9 launch-era mints that the
+pumpfun_scanner → launch_tracker → outcomes chain missed or failed to finalize. This is consistent
+with F61's point that the retrospective stack is not a complete view of the launch era.
+
+### Caveats (why this is an observation, not a quantified gap)
+
+- The alerted set is a **selected subset** (only mints that pumped past 2 SOL / 20 s, or graduated)
+  — not a random sample of launches, so the 88% miss rate is NOT a general coverage estimate.
+- Concentrated in **Dec 9** (424 of 443 unjoined alert lines); Dec 10 alerts are few (daemon
+  restarted 10:15) and mostly join, so current-run coverage cannot be confirmed either way yet.
+- Dec 9 thinness may be a **historical run artifact** (the pre-Dec-10 tracker run), not a standing
+  property of the current stack.
+- No controlled completeness audit has been run. **Follow-up:** a side-by-side completeness audit
+  (prospective feed vs outcomes over one fixed window, random mint sample) before quoting any gap
+  percentage.
+
+## Outcome rates of alerted mints (selection bias, not an edge)
+
+| cohort | n | grad | strong | dead |
+|---|---|---|---|---|
+| baseline (all outcomes) | 5,314 | 0.92% | 7.75% | 77.61% |
+| alerted unique mints | 26 | 7.69% | 23.08% | 53.85% |
+
+Alerted mints show higher grad/strong rates, but this is **selection bias** — pump_sniffer only
+alerts on mints already pumping. It is not an ex-ante signal. Consistent with T30/T30b (offensive
+routes closed) and the identification≠profit rule.
+
+## What this changes (T39)
+
+- Prospective launch-era capture is **live** (pump_sniffer, log-only) — the path F61 named is now
+  running, not just proposed.
+- F65 records a concrete Dec 9 coverage observation: the prospective feed saw launch-era mints the
+  retrospective stack lacks. It is a caveat on the completeness of `launch_outcomes.jsonl`, not an
+  edge.
+- No tradeable edge from pump detection itself (selection bias).
+- The launch-era data question remains open prospectively: the fine-grained trajectory is
+  captured-then-discarded; persisting it is the follow-up if the event feed proves informative.
