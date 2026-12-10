@@ -48,7 +48,27 @@ Post-graduation is a **high-variance lottery**: the median graduate dumps -94%,
 63% end down >90%, but ~30% offer a transient >+100% exit window at real liquidity.
 Mean last_ret is -1.2% - a fragile right-tail balance that is negative once fees are
 charged, and deeply negative for the median holder. Buying graduates is not a viable
-buy edge unless the ~30% pumpers are predictable ex-ante (open question, T12).
+buy edge unless the ~30% pumpers are predictable ex-ante.
 Consistent with graduation being a MILESTONE/TOP, not a bottom.
+
+### Amendment (2026-12-10, after T12/T19/T20/T23): the ex-ante question is answered — NO
+
+The "(open question, T12)" above has since been tested and closed:
+
+- **T12/F38** (`research/pumper_predictability.md`, `cf4a82e`): the best ex-ante
+  pumper predictor found is `dev_buy_pct` 5–15%, at 1.33× OOS on pumper-RATE only —
+  MARGINAL, and never shown profitable as entry→exit P&L. T20 (`043ec98`) confirmed
+  the rate lift survives the §1.1 corrected-column mandate (1.39× in-sample on both
+  columns), which does not upgrade the verdict.
+- **T19/F43** (`research/high_mcap_profitability.md`, `11896e5`): the strongest
+  identification lift in the entire corpus search (33× graduation rate) LOSES money
+  on average — mean final/initial multiple 0.946 vs 0.983 baseline.
+- **T23** (`2c06325`): that inversion is not a frozen-carry-forward artifact —
+  excluding the 53.02% frozen rows, unfrozen-only means are 0.9214 vs 0.9629,
+  i.e. slightly WORSE.
+
+So the escape clause is shut: the ~30% pumpers are only weakly predictable ex-ante,
+and every adjacent identification signal tested since has come back profitable-
+negative. The lottery verdict stands as written, with more evidence behind it.
 
 Read-only. No orders.
