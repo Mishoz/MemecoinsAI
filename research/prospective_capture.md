@@ -134,3 +134,38 @@ partial-coverage run**, not a pipeline handoff failure. Probe: `Datasets/t41_cov
   exist where the firehose-based stack went dark — a coverage argument for keeping both daemons
   running. The Dec 9 outcome thinness (604 vs 1,581/1,848) is ~11 active hours at partial rate,
   fully accounted for.
+
+## T44 addendum — first characterization of the T40 trajectory store (F68, 2026-12-10)
+
+Probe: `Datasets/t44_traj_store.py` (+ `t44_out.txt`), run 2026-12-10 09:02 UTC —
+20.5 minutes of store life (08:41:47 → 09:02:19 UTC), 5,470 rows, 1.73 MB
+(317 B/row), 43 unique mints, 0 evict rows, 0 unparseable lines. PRELIMINARY:
+n=43 < 50 and a 20-minute window — everything below is characterization and
+planning, directional only, no signal claims.
+
+- **Dynamics are measurable.** Rows/mint: med 36, p10 2, p90 373, max 866
+  (heavy tail — hot mints get pushed far more). Observed lifespan med 156s,
+  max 1,035s; push rate med 0.60 pushes/s, p90 4.61. First-row real_sol med
+  0.55 SOL (11/43 start <0.01 SOL — the sniffer subscribes mid-curve for some
+  mints), peak real_sol med 1.54, max 50.4. One mint hit complete=true
+  mid-store. 32/43 mints have first-seconds dynamics measurable (≥2 rows
+  spanning ≥30s or ≥5 rows) — the ex-ante question F61 ruled infeasible
+  retrospectively (first-60s reserve dynamics vs eventual outcome) is now
+  prospectively MEASURABLE per mint; the binding constraint is n, not the
+  data shape.
+- **Growth:** ~16,000 rows/h, 5.07 MB/h → 121.6 MB/day (~3.6 GB/month) at
+  the current quiet-window rate; busy periods with all 120 subs active could
+  run higher. Disk check: 2.5T free, data/ = 108 MB total — rotation/cap
+  DEFERRED as unnecessary; revisit if data/ passes ~5 GB or if the rate
+  proves bursty over 24h. (For scale, the tracker's own
+  launch_trajectories.jsonl runs ~22 MB/day over 4 days.)
+- **Join divergence — the real follow-up:** 0/43 stored mints have a
+  launch_outcomes row. Two candidate causes, not yet separated: (i) these
+  mints are <30 min old (resolution window not elapsed) and (ii) population
+  divergence — the sniffer's watchlist (portal-discovered bonding curves,
+  pump-threshold driven) is not the tracker's firehose population (all new
+  tokens). Recheck the join rate as n grows; if it stays near 0, the store
+  needs its own outcome labeling (sniffer-side resolution pass or a mint-list
+  handoff to the tracker) before it can answer any outcome-relative question.
+- No code changed; store schema verified end-to-end (ts/iso/mint/symbol/
+  creator/bonding_curve/real_sol/v_sol/complete/n_samples).
