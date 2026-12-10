@@ -94,11 +94,14 @@ tick before graduation and selling into it. The ride-to-graduation exit idea
 is closed: the apparent edge exists only inside a subset that cannot be
 identified ex-ante from this data.
 
-### F53 — launch_trajectories.jsonl data quality: usable for within-mint ratios, not for levels or launch-moment analysis
+### F53 — launch_trajectories.jsonl data quality: usable for within-mint ratios, not for levels or launch-moment analysis (RESOLVED by the T31 audit — see `capture_infrastructure.md` F54/F55)
 
 - 38.5% of mints (1,983/5,148) have fewer than 3 usable snapshots; 1,937 of
   those have rows with mcap_sol = 0 while progress > 0 — the mcap source
   frequently returns zero/None while pump.fun progress keeps updating.
+  (T31 correction: these are creation-state/DOA rows — progress and mcap come
+  from the SAME account decode, and the zero-safe mcap proxy reads 0 when
+  r_sol ≈ 0 at the creation floor; see `capture_infrastructure.md` F54.)
 - age_sec is tracker-relative, not mint-birth: graduates are first contacted
   at progress med 0.907 (p25 0.84, p75 0.962; 39/40 at >= 0.5), so the
   pre-graduation shape of winners is NOT captured — for hot mints the file
@@ -112,7 +115,12 @@ identified ex-ante from this data.
   (3,957.336 vs 3,957.3362; 2,552.940 vs 2,552.9402). Within-mint ratios are
   internally consistent (the basis of every P&L number above); absolute levels
   must not be quoted as market caps until the tracker's field semantics are
-  audited.
+  audited. (T31: audited — RESOLVED. Not a calibration failure: (a) two
+  intentional sources at different moments (bonding-curve proxy vs PumpPortal
+  value at creation), and (b) the cited example is a hot mint contacted
+  late/at peak — its first usable row equals its peak_mcap_sol exactly, so
+  the feed reported it after the curve had reached that level. See
+  `capture_infrastructure.md` F54.)
 - The `complete` flag is unresolved as a label: 4,358/383,994 rows, 105 mints,
   and it is NOT a migration label (overlap with migration_event mints is only
   31 of 105/112).
@@ -156,3 +164,9 @@ identified ex-ante from this data.
   extend the observation window, and capture launch-moment state for hot mints
   (current first contact is one tick before graduation for graduates). Without
   those, sub-hour monetization cannot be re-examined on better data.
+  (T31, 2026-12-10, db4076b: tracker audit + fixes DELIVERED — true on-chain
+  creation time (`created_onchain_ts`/`contact_delay_sec`), static_curve and
+  below_baseline guards, graceful shutdown; see `capture_infrastructure.md`
+  F54/F55. Daemons relaunched 2026-12-10 06:33 to accumulate a fresh window.
+  Trade-level fills remain unavailable on free data; launch-moment capture for
+  hot mints stays open — the free feed reports hot mints late.)
