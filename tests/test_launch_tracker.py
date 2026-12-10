@@ -11,6 +11,8 @@ import struct
 import time
 from types import SimpleNamespace
 
+import pytest
+
 import launch_tracker as lt
 
 DISC = bytes.fromhex("17b7f83760d8ac60")
@@ -29,6 +31,18 @@ KEYHAM = dict(v_tok=746015293029036, v_sol=43149249579,
 
 def _args(max_tracks=800):
     return SimpleNamespace(max_tracks=max_tracks)
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Keep every test offline: _rpc_call never hits the network.
+
+    poll_once now performs rate-limited creation-time lookups via _rpc_call;
+    without this fixture those would attempt real HTTP in unit tests. Tests
+    that need a specific RPC result monkeypatch _rpc_call again (last patch
+    wins).
+    """
+    monkeypatch.setattr(lt, "_rpc_call", lambda *a, **k: None)
 
 
 # --------------------------------------------------------------------------
@@ -305,3 +319,176 @@ def test_poll_once_complete_low_sol_not_graduated(monkeypatch):
     assert t.graduated is False
     assert "graduated" not in t.patterns
     assert "anomalous_complete" in t.patterns
+
+
+# --------------------------------------------------------------------------
+# T31 — creation-time lookup, static-curve / below-baseline guards, shutdown
+# --------------------------------------------------------------------------
+
+def test_fetch_creation_time_oldest_blocktime(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    sigs = [{"blockTime": 300}, {"blockTime": 200},
+            {"blockTime": None}, {"blockTime": 100}]  # newest-first
+    monkeypatch.setattr(lt, "_rpc_call", lambda *a, **k: sigs)
+    lt._fetch_creation_time("http://rpc", t)
+    assert t.created_onchain == 100.0
+    assert t.onchain_exact is True
+
+
+def test_fetch_creation_time_saturated_page_not_exact(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    sigs = [{"blockTime": 1000 - i} for i in range(1000)]
+    monkeypatch.setattr(lt, "_rpc_call", lambda *a, **k: sigs)
+    lt._fetch_creation_time("http://rpc", t)
+    assert t.created_onchain == 1.0
+    assert t.onchain_exact is False
+
+
+def test_fetch_creation_time_empty_keeps_none(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    monkeypatch.setattr(lt, "_rpc_call", lambda *a, **k: [])
+    lt._fetch_creation_time("http://rpc", t)
+    assert t.created_onchain is None
+    assert t._onchain_attempts == 1
+
+
+def _static_curve_bytes(r_sol=33):
+    # creation state verified on-chain 2026-12-10 (mints FBg85…/Cspaibq…)
+    return make_curve(v_tok=1073000000000000, v_sol=30000000000 + r_sol,
+                      r_tok=793100000000000, r_sol=r_sol,
+                      supply=1000000000000000)
+
+
+def test_poll_once_static_curve_flag(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    bc = lt.decode_bonding_curve(_static_curve_bytes())
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    t0 = time.time()
+    for i in range(4):   # 4 polls over 360 s ≥ STATIC_QUIET_SEC (240)
+        lt.poll_once("http://rpc", tracks, _args(), t0 + i * 120.0)
+    assert "static_curve" in t.patterns
+    assert t.static_progress is not None
+    assert abs(t.static_progress - 0.2069) < 0.001
+
+
+def test_poll_once_static_curve_needs_quiet_period(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    bc = lt.decode_bonding_curve(_static_curve_bytes())
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    t0 = time.time()
+    for i in range(4):   # all within 60 s < STATIC_QUIET_SEC (240)
+        lt.poll_once("http://rpc", tracks, _args(), t0 + i * 20.0)
+    assert "static_curve" not in t.patterns
+
+
+def test_poll_once_static_curve_high_sol_not_flagged(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    # 5 SOL raised (> DEAD_SOL) but progress static — not dead-on-arrival
+    bc = lt.decode_bonding_curve(_static_curve_bytes(r_sol=5_000_000_000))
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    t0 = time.time()
+    for i in range(4):
+        lt.poll_once("http://rpc", tracks, _args(), t0 + i * 120.0)
+    assert "static_curve" not in t.patterns
+
+
+def test_poll_once_progress_moves_no_static_flag(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    t0 = time.time()
+    for i in range(4):
+        # r_tok/v_tok creep by 10 tokens per poll (progress delta 1e-8,
+        # above the 1e-9 static epsilon); r_sol stays ~0 so the SOL gate
+        # cannot mask the movement check.
+        bc = lt.decode_bonding_curve(
+            make_curve(v_tok=1073000000000000 - i * 10_000_000,
+                       v_sol=30000000033, r_tok=793100000000000
+                       - i * 10_000_000, r_sol=33,
+                       supply=1000000000000000))
+        monkeypatch.setattr(lt, "read_bonding_curves",
+                            lambda url, keys, _bc=bc: {key: _bc})
+        lt.poll_once("http://rpc", tracks, _args(), t0 + i * 120.0)
+    assert "static_curve" not in t.patterns
+
+
+def test_poll_once_below_baseline_flag(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    # r_tok ABOVE the creation state ⇒ progress < 0.2069 (EvwCNT class,
+    # verified on-chain 2026-12-10: prog 0.1997, r_sol 1 lamport)
+    bc = lt.decode_bonding_curve(
+        make_curve(v_tok=1080200000000000, v_sol=3928651643,
+                   r_tok=800300000000000, r_sol=1,
+                   supply=1000000000000000))
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert "below_baseline" in t.patterns
+
+
+def test_poll_once_at_baseline_no_flag(monkeypatch):
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    key = t.bonding_key
+    bc = lt.decode_bonding_curve(_static_curve_bytes())
+    monkeypatch.setattr(lt, "read_bonding_curves",
+                        lambda url, keys: {key: bc})
+    monkeypatch.setattr(lt, "_append_jsonl", lambda path, rows: None)
+    lt.poll_once("http://rpc", tracks, _args(), time.time())
+    assert "below_baseline" not in t.patterns
+
+
+def test_resolve_track_t31_fields():
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    t = next(iter(tracks.values()))
+    t.created_onchain = t.created_at - 25.0
+    t.static_progress = 0.2069
+    row = lt.resolve_track(t, _args(), t.created_at + 60)
+    assert row["created_onchain_ts"] == round(t.created_at - 25.0, 1)
+    assert row["contact_delay_sec"] == 25.0
+    assert row["static_progress"] == 0.2069
+
+
+def test_resolve_all_open_writes_rows(monkeypatch):
+    """Graceful shutdown resolves + writes every open track (T31)."""
+    captured = []
+    monkeypatch.setattr(lt, "_append_jsonl",
+                        lambda path, rows: captured.extend(rows))
+    tracks = {}
+    lt.handle_new_token(_create_msg(), tracks, _args())
+    lt.handle_new_token(
+        _create_msg(mint="Other2222222222222222222222222222222pump"),
+        tracks, _args())
+    n = lt._resolve_all_open(tracks, _args(), time.time())
+    assert n == 2
+    assert len(captured) == 2
+    assert all(t.resolved for t in tracks.values())

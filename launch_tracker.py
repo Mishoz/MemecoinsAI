@@ -3,8 +3,8 @@
 
 Tracks every fresh pump.fun launch through its bonding-curve phase by polling
 the on-chain BondingCurve account reserves via free JSON-RPC, records the
-price / SOL-raised / graduation-progress trajectory, detects launch-window
-patterns, and writes them for research. Read-only: never places orders.
+price / SOL-raised / graduation-progress trajectory of every launch, detects
+launch-window patterns, and writes them for research. Read-only: never places orders.
 
 Why bonding-curve polling (not DexScreener):
   Pre-graduation pump.fun tokens live on the bonding curve, NOT a DEX —
@@ -37,7 +37,22 @@ Data sources:
   PumpPortal WebSocket subscribeNewToken (free) — launch detection + the
   bonding-curve account address (bondingCurveKey). subscribeMigration
   (free) — best-effort graduation cross-check. Solana JSON-RPC
-  getMultipleAccounts (free, batched ≤100/call) — reserve polling.
+  getMultipleAccounts (free, batched ≤10/call) — reserve polling.
+
+Data-quality guards (T31, 2026-12-10 — see research/capture_infrastructure.md):
+  - progress starts at ~0.2069 for EVERY pump.fun token: the bonding curve is
+    created with real_token = 79.31% of supply (verified on-chain 2026-12-10:
+    r_tok = 793.1e12, r_sol ≈ 0, v_sol − r_sol = 30 SOL). True curve-sold
+    fraction = (progress − 0.2069) / 0.7931.
+  - static_curve: progress unchanged ≥ STATIC_QUIET_SEC with < DEAD_SOL raised
+    ⇒ dead-on-arrival curve (1,831/5,148 mints in the 2026-12-06→09 window).
+  - below_baseline: progress < ~0.2049 ⇒ anomalous account state (350 mints
+    persistently below; mechanism unknown — advisory marker only).
+  - created_onchain_ts / contact_delay_sec (outcomes): oldest-signature
+    blockTime (true creation) vs WS receipt — quantifies PumpPortal feed lag
+    (graduates were contacted at progress ~0.907 despite age_sec ≈ 0).
+  - Graceful SIGINT/SIGTERM shutdown resolves open tracks (killed runs
+    previously lost outcomes: 535 trajectory mints absent from outcomes).
 
 Outputs (data/, gitignored):
   launch_trajectories.jsonl — one row per (launch, poll) snapshot
@@ -52,6 +67,7 @@ import base64
 import json
 import logging
 import re
+import signal
 import struct
 import time
 from dataclasses import dataclass, field
@@ -91,6 +107,18 @@ STRONG_SOL = 10.0     # ≥10 SOL raised ⇒ strong buy pressure
 # reused account), not a real graduation. Observed 2026-12-06: four mints
 # decoded complete=true at 0.00-0.03 SOL raised. Guard both graduation paths.
 MIN_GRADUATION_SOL = 10.0
+
+# --- T31 data-quality constants (verified on-chain 2026-12-10) ---
+# Creation-state progress: the pump.fun curve is seeded with real_token =
+# 793.1e12 (79.31% of the 1e15 supply) and real_sol ≈ 0, so `progress`
+# starts at 0.2069 for every token, not 0. Two independent frozen mints
+# (FBg85…, Cspaibq…) decode to exactly this state on-chain.
+BASELINE_PROGRESS = 0.2069
+BELOW_BASELINE_EPS = 0.002    # advisory flag margin (flag below 0.2049)
+STATIC_QUIET_SEC = 240.0      # progress unchanged this long + < DEAD_SOL
+                              # ⇒ dead-on-arrival (static_curve) flag
+ONCHAIN_LOOKUP_PER_POLL = 5   # rate limit for creation-time RPC lookups
+ONCHAIN_LOOKUP_ATTEMPTS = 3   # give up after this many failed attempts
 
 
 def _is_pump_mint(mint: object) -> bool:
@@ -187,6 +215,13 @@ class LaunchTrack:
     ts_migration: Optional[float] = None
     resolved: bool = False
     patterns: list = field(default_factory=list)
+    # --- T31 fields ---
+    created_onchain: Optional[float] = None   # oldest-sig blockTime (true creation)
+    onchain_exact: bool = False               # False if the sig page saturated
+    static_progress: Optional[float] = None   # frozen progress (static_curve)
+    _last_progress: Optional[float] = None
+    _progress_change_ts: Optional[float] = None
+    _onchain_attempts: int = 0
 
     def flag(self, tag: str) -> None:
         if tag not in self.patterns:
@@ -249,7 +284,8 @@ def read_bonding_curves(rpc_url: str,
                         keys: list[str]) -> dict[str, Optional[dict]]:
     """Batch-read bonding-curve accounts. Returns key → decoded dict (or None).
 
-    Chunks into ≤100-address getMultipleAccounts calls. Never raises.
+    Chunks into getMultipleAccounts calls of ≤MAX_ACCOUNTS_PER_CALL addresses
+    (publicnode rejects larger batches; see constant). Never raises.
     """
     out: dict[str, Optional[dict]] = {}
     for i in range(0, len(keys), MAX_ACCOUNTS_PER_CALL):
@@ -265,6 +301,35 @@ def read_bonding_curves(rpc_url: str,
             raw = _decode_account_data(val)
             out[key] = decode_bonding_curve(raw) if raw else None
     return out
+
+
+# --------------------------------------------------------------------------
+# True on-chain creation time (T31)
+# --------------------------------------------------------------------------
+
+def _fetch_creation_time(rpc_url: str, t: LaunchTrack) -> None:
+    """Best-effort: oldest-signature blockTime = true on-chain creation time.
+
+    age_sec in trajectories is tracker-relative (WS receipt). The oldest
+    signature's blockTime bounds the true creation; contact_delay =
+    WS receipt − on-chain creation quantifies PumpPortal feed lag. Never
+    raises; rate-limited by the caller (ONCHAIN_LOOKUP_PER_POLL).
+    """
+    t._onchain_attempts += 1
+    params = [t.mint, {"limit": 1000}]
+    res = _rpc_call(rpc_url, "getSignaturesForAddress", params)
+    if res is None and rpc_url != FALLBACK_RPC:
+        res = _rpc_call(FALLBACK_RPC, "getSignaturesForAddress", params)
+    if not isinstance(res, list) or not res:
+        return
+    oldest = None
+    for s in reversed(res):          # newest-first → oldest last
+        if isinstance(s, dict) and s.get("blockTime") is not None:
+            oldest = float(s["blockTime"])
+            break
+    if oldest is not None:
+        t.created_onchain = oldest
+        t.onchain_exact = len(res) < 1000   # saturated page ⇒ approximate
 
 
 # --------------------------------------------------------------------------
@@ -290,6 +355,18 @@ def _append_jsonl(path: Path, rows: list[dict]) -> None:
 def poll_once(rpc_url: str, tracks: dict[str, LaunchTrack],
               args, now: float) -> int:
     """Poll all active tracks; append snapshots; detect patterns. Returns count."""
+    # T31: rate-limited true-creation-time lookups (runs in the poll thread,
+    # so these blocking RPC calls don't stall the WebSocket stream).
+    pending = [t for t in tracks.values()
+               if not t.resolved and t.created_onchain is None
+               and t._onchain_attempts < ONCHAIN_LOOKUP_ATTEMPTS]
+    for t in pending[:ONCHAIN_LOOKUP_PER_POLL]:
+        try:
+            _fetch_creation_time(rpc_url, t)
+        except Exception as e:  # noqa: BLE001 — best-effort
+            logger.debug("creation-time lookup failed for %s: %s",
+                         t.mint[:8], e)
+
     active = [(m, t) for m, t in tracks.items()
               if not t.resolved and t.bonding_key]
     if not active:
@@ -332,6 +409,20 @@ def poll_once(rpc_url: str, tracks: dict[str, LaunchTrack],
             t.last_inflow_ts = now
         t.last_sol_raised = sol
         t.had_data = True
+
+        # --- T31 data-quality guards ---
+        prog = met["progress"]
+        if t._last_progress is None or abs(prog - t._last_progress) >= 1e-9:
+            t._last_progress = prog
+            t._progress_change_ts = now
+        elif (t._progress_change_ts is not None
+              and now - t._progress_change_ts >= STATIC_QUIET_SEC
+              and t.max_sol_raised < DEAD_SOL and not bc["complete"]
+              and t.static_progress is None):
+            t.static_progress = prog
+            t.flag("static_curve")
+        if prog < BASELINE_PROGRESS - BELOW_BASELINE_EPS:
+            t.flag("below_baseline")
 
         t.last_mcap = mcap
         t.n_snapshots += 1
@@ -399,6 +490,12 @@ def resolve_track(t: LaunchTrack, args, now: float) -> dict:
         if (active and t.peak_mcap) else None,
         "n_snapshots": t.n_snapshots,
         "patterns": t.patterns,
+        # T31 fields (additive; None on pre-T31 rows)
+        "created_onchain_ts": (round(t.created_onchain, 1)
+                               if t.created_onchain else None),
+        "contact_delay_sec": (round(t.created_at - t.created_onchain, 1)
+                              if t.created_onchain else None),
+        "static_progress": t.static_progress,
     }
 
 
@@ -418,6 +515,22 @@ def resolve_timeouts(tracks: dict[str, LaunchTrack], args, now: float) -> None:
     if rows:
         logger.info("resolved %d launch(s); %d still tracking",
                     len(rows), len(tracks))
+
+
+def _resolve_all_open(tracks: dict[str, LaunchTrack], args, now: float) -> int:
+    """Resolve every open track and write outcomes (graceful shutdown).
+
+    T31: previously a killed run (SIGTERM without a handler) lost every open
+    track's outcome — 535 trajectory mints are absent from outcomes because
+    of exactly this. Used by main()'s finally block on every exit path.
+    """
+    rows = [resolve_track(t, args, now)
+            for t in tracks.values() if not t.resolved]
+    if rows:
+        _append_jsonl(OUTCOME_FILE, rows)
+    for t in tracks.values():
+        t.resolved = True
+    return len(rows)
 
 
 # --------------------------------------------------------------------------
@@ -498,13 +611,20 @@ def handle_msg(msg: object, tracks: dict[str, LaunchTrack], args) -> None:
         handle_migration(msg, tracks)
 
 
-async def stream(args, tracks: dict[str, LaunchTrack]) -> None:
-    """PumpPortal stream + periodic bonding-curve polling. Never raises."""
+async def stream(args, tracks: dict[str, LaunchTrack],
+                 stop_flag: Optional[dict] = None) -> None:
+    """PumpPortal stream + periodic bonding-curve polling. Never raises.
+
+    stop_flag: {"stop": True} — set by main()'s SIGINT/SIGTERM handler; the
+    loop exits within ~1 s so main() can resolve open tracks (T31).
+    """
     import websockets  # deferred
 
     backoff = 1.0
     last_poll = 0.0
     while True:
+        if stop_flag and stop_flag.get("stop"):
+            return
         try:
             async with websockets.connect(
                     args.portal_url, open_timeout=15,
@@ -515,6 +635,8 @@ async def stream(args, tracks: dict[str, LaunchTrack]) -> None:
                             args.portal_url, PUMP_PROGRAM[:8])
                 backoff = 1.0
                 while True:
+                    if stop_flag and stop_flag.get("stop"):
+                        return
                     now = time.time()
                     if now - last_poll >= args.poll_sec:
                         try:
@@ -570,18 +692,30 @@ def main(argv=None) -> int:
                         format="%(asctime)s %(levelname)s %(message)s")
     tracks: dict[str, LaunchTrack] = {}
 
+    # T31: graceful shutdown. SIGINT/SIGTERM now set stop_flag so open tracks
+    # are resolved + written before exit (a killed run used to lose them).
+    stop_flag = {"stop": False}
+
+    def _on_signal(signum, _frame):
+        if not stop_flag["stop"]:
+            stop_flag["stop"] = True
+            logger.info("signal %d received — shutting down gracefully",
+                        signum)
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+
     async def _run():
         try:
-            await asyncio.wait_for(stream(args, tracks), timeout=args.duration
+            await asyncio.wait_for(stream(args, tracks, stop_flag),
+                                   timeout=args.duration
                                    if args.duration > 0 else None)
         except asyncio.TimeoutError:
-            # graceful stop: resolve everything still open
-            now = time.time()
-            for t in tracks.values():
-                if not t.resolved:
-                    _append_jsonl(OUTCOME_FILE, [resolve_track(t, args, now)])
-                    t.resolved = True
-            logger.info("duration elapsed; resolved %d track(s)", len(tracks))
+            logger.info("duration elapsed")
+        finally:
+            n = _resolve_all_open(tracks, args, time.time())
+            if n:
+                logger.info("shutdown: resolved %d open track(s)", n)
 
     asyncio.run(_run())
     return 0
