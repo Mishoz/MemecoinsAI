@@ -382,3 +382,41 @@ files + source):
   repo rule — ad hoc relaunch only; a host event like Dec 9 takes all five
   down simultaneously, so uptime checks after any host restart are part of
   the capture-completeness discipline (T41).
+
+### F67 — T43 outcome-coverage audit: the 625 trajectory mints without outcome rows are 535 pre-fix killed-run losses + 90 structural still-open tracks; post-fix loss rate is ZERO (2026-12-10)
+
+Probe: `Datasets/t43_outcome_coverage.py` (+ `t43_out.txt`), run 2026-12-10
+09:01 UTC on trajectories 86.6 MB / outcomes 2.9 MB. Window: 2026-12-06 →
+2026-12-10 09:01 UTC. 5,950 unique trajectory mints, 5,409 outcome mints,
+625 missing (10.5%). Write path confirmed from code: outcome rows are appended
+ONLY at resolution (`resolve_timeouts`: graduated or `window_min`=30 timeout;
+`_resolve_all_open` in the T31-fix finally block covers graceful exits).
+
+- **535 of 625 (85.6%) are historical killed-run losses** — mints older than
+  2h at probe time with no outcome. This is exactly the 535 figure the
+  tracker docstring attributes to "killed runs [that] previously lost
+  outcomes". Distribution by first-traj day: Dec 6 127/786 (16.2%), Dec 7
+  125/1,674 (7.5%), Dec 8 0/1,829 (0.0%), Dec 9 283/859 (32.9%), Dec 10
+  90/802. All 535 pre-date the T31 graceful-shutdown fix (committed `db4076b`,
+  daemon relaunched 2026-12-10 04:33 UTC).
+- **The Dec 9 concentration (283) is the T41 unstable run, not the dead
+  window:** zero missing mints first-seen in the 06-14 UTC dead window (the
+  tracker wasn't running, so no trajectories either — consistent); the 283
+  cluster at 17-19 UTC first-seen (162 at 19h alone), i.e. mints the
+  15:23-20:00 UTC reconnect-storm run tracked but never resolved before that
+  run ended in the ~20:00 UTC host event. Pre-fix code, so open tracks died
+  with the process.
+- **90 of 625 (14.4%) are structural:** every one has its last trajectory row
+  <1h old and first row <35min old — still-open tracks inside the 30-minute
+  resolution window, not losses.
+- **Post-fix verification:** of 784 trajectory mints first-seen after 04:33
+  UTC Dec 10, 90 missing — and ZERO of them older than 35 minutes. The T31
+  fix is working: no new killed-run loss since deployment.
+- **Bias caveat for Dec 6-9 outcome analysis:** killed-run losses are
+  non-random — open tracks at kill time are mints created within ~30 min of
+  the kill, so pre-fix outcome files under-represent very-young mints
+  (up to 33% of a day's mints missing on Dec 9). Outcome-rate statistics
+  from Dec 6-9 windows are lower bounds on resolved mints; post-fix (Dec 10+)
+  data is complete modulo the structural still-open tail.
+- Read-only audit; no code changed. The docstring's 535 claim is now
+  MEASURED and decomposed rather than assumed.
