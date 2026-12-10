@@ -247,3 +247,50 @@ Pre-registered while n is small so the final run (trigger: n_res ≥ 500,
   0.0000 (over half of mints had zero peak gain within 60s). The split
   rule stays fixed; no amendment without documented pre-run rationale.
 - No code changed; harness read-only w.r.t. market data.
+
+## T50 addendum — T47-readiness audit: GREEN LIGHT with two documented caveats (2026-12-10)
+
+Probes: `Datasets/t50_label_audit.py` (+ `t50_out.txt`),
+`Datasets/t50_unresolved_check.py` (+ `t50_out2.txt`), harness re-run
+`Datasets/t50_t46_out.txt` — run 2026-12-10 09:47-09:50 UTC at 66 min of
+store life (158-160 mints, n_res=95 analyzed). Pre-run integrity check for
+the T47 powered final; read-only; no harness/family/rule changes.
+
+- **Harness mechanical re-run clean:** exit 0, dry-run mode correctly held
+  (n_res=95 < 500 → NO VERDICTS), flag rule suppressed every cell,
+  expected-count guard active on all EXP<1 cells. Coverage 95 analyzed +
+  62 too-young + 0 no-rows; one transient ≥30-min alarm (below). Baseline
+  (n=95): grad 1.05% / strong 31.58% / dead 52.63% — the strong rate runs
+  far above the tracker population (~8-10%), expected for a pump-threshold
+  watchlist (F65 selection bias); the family tests within-population
+  contrasts, so this does not affect verdicts.
+- **Coverage alarm benign — transient resolution lag:** the single
+  UNRESOLVED≥30min mint at 09:47:55 UTC had an outcome row ~2 min later;
+  the 09:50 recheck shows all 62 unresolved store mints <29.2 min old and
+  **160/160 store mints present in the tracker population** (T45's join
+  asymptote holds at scale). Same structural class as T43 (resolves after
+  window expiry). Expect such alarms to be transient at T47 run time; no
+  fix needed.
+- **Label partition exhaustive, but "other" is not small:** 5,584 outcome
+  rows = 5,584 unique mints, **0 label conflicts**. T39 semantics
+  (grad=bool(graduated); strong*/dead* prefix; else other): dead 76.7% /
+  grad 0.9% / strong 7.3% / **other 15.1%** all-time; fresh window
+  (≥ 2026-12-10 04:33 UTC, n=869): dead 64.3% / grad 1.3% / strong 14.5% /
+  **other 19.9%**. "Other" mints (dump-only / no-pattern middling outcomes;
+  sample: same-creator "fomo" relaunch batches peaking ~8 SOL) count in
+  cell denominators but attribute to no pre-registered outcome.
+  **Verdict-wording caveat for T47:** grad/strong/dead cells measure
+  outcome incidence over ~80-85% of resolved mints. That is a property of
+  the frozen pre-registration, not a bug — no post-hoc rule change.
+- **anomalous_complete:** 70 mints all-time / 13 fresh. T34's exclusion
+  applies to lifecycle/initial-state analysis of frozen tracker state;
+  T46/T47 features come from the sniffer's LIVE store pushes (measured
+  before completion) and the outcomes grad-bool is correct for this class —
+  so no exclusion is applied or needed. A4_complete_60_yes is underpowered
+  at n=2; the expected-count guard suppresses it until powered.
+- **ETA correction:** n_res=95 at 09:48 UTC, store rate 158 mints/66 min
+  ≈ 143/h → n_res≥500 expected **~12:30-12:45 UTC today (Dec 10)**, not
+  Dec 11-12 as the harness footer string says. T31-4/T33-4 unchanged
+  (~Dec 12; their triggers need established-first wallet-age forensics).
+- Verdict: **T47 GREEN-LIGHT at trigger**, with the two caveats above
+  carried into the verdict wording. No code changed anywhere.
