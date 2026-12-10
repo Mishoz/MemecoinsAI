@@ -88,7 +88,10 @@ ansem_intel KOL tables are near the <=1-month rule; the rest is background.
   noah-miller/pumpswap-fee-schedule-2026 (2026-12-01, fee table for cost
   realism) [10]; DataStore/pumpswap-amm-historical-data-sample (2026-09-11) [11].
 - HYUKI5/Slinky21__Pumpfun_Memecoin_Corpus: mirror of the corpus we already own
-  on disk (identical filenames, different owner — relationship UNVERIFIED) [13].
+  on disk (identical filenames, different owner). Relationship CONFIRMED 2026-12-10:
+  the mirror's HF API carries the tag `source_datasets:Slinky21/Pumpfun_Memecoin_Corpus`,
+  so the canonical repo is Slinky21/Pumpfun_Memecoin_Corpus [53]; licence obligations
+  and the required citation live in `research/dataset_attributions.md` [13].
 
 ### A6. Kaggle danmina/solana-pump-fun-launches-and-price-trajectories — LEAD
 1,393,386 tokens, 1,216,379 price series, 55,715 AI verdicts, daily exports
@@ -318,3 +321,15 @@ GeckoTerminal) covering the last 24h in real time.
 [40] https://zenodo.org/records/20633486
 [41] https://loopholetape.com
 [42] https://api.geckoterminal.com/api/v2
+
+[43] https://www.youtube.com/watch?v=snLPN-KKHrg
+[44] https://www.youtube.com/watch?v=_JshJ1g4ibg
+[45] https://www.youtube.com/watch?v=XKrDD5CG2ao
+[46] https://www.youtube.com/watch?v=CNx4I-ySEp4
+[47] https://www.youtube.com/watch?v=Uh777mcVd3Y
+[48] https://www.youtube.com/watch?v=gi-qv-Q19d8
+[49] https://www.youtube.com/watch?v=Q0gu9yH2O0s
+[50] https://www.youtube.com/watch?v=SMq_68sHoEQ
+[51] https://pump.fun/docs/mayhem-mode
+[52] https://pump.fun/docs/mayhem-mode-disclaimer
+[53] https://huggingface.co/datasets/Slinky21/Pumpfun_Memecoin_Corpus
