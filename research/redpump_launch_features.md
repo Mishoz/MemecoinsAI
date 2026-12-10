@@ -96,6 +96,8 @@ so it is not small-sample noise. But on a 0.19% base it is only 0.62–0.76% abs
 
 ### F41 — Corpus cross-check: the lift does not replicate (population gap)
 
+(Numbering note, T24 2026-12-10: the F40/F41 in this note are internal finding numbers committed earlier (`0d226d4`). The later standalone smugcalls and bulk-scout notes originally duplicated them and were renumbered to F44/F45.)
+
 Bucketing the corpus `tokens.parquet` (798,430 mints, window 2026-06-05 → 2026-07-14, base 0.713%)
 by the same `initial_market_cap_sol` cut points:
 

@@ -48,10 +48,10 @@ and its quotes were added for this record.
   - `orangie_claims.md` (C1 walk-forward + kill-test) — trades shards
   - `bundle_detection.md` (F28–F29) — corpus joins
   - `dev_sell_signal.md` (F30–F32) — trades
-  - `smugcalls_signal.md` (F40) — corpus join for graduation labels
+  - `smugcalls_signal.md` (F44) — corpus join for graduation labels
   - `redpump_launch_features.md` (its corpus cross-check section) — tokens.parquet
   - `redpump_social_presence.md` (F25–F27) — corpus cross-reference
-  - `bulk_file_scout.md` (F41) — migrations.parquet (plus non-corpus research_scan files)
+  - `bulk_file_scout.md` (F45) — migrations.parquet (plus non-corpus research_scan files)
 
 ## 2. RED-PUMP-2026 (red_pump) — NO LICENCE DECLARED
 
@@ -73,7 +73,7 @@ and its quotes were added for this record.
 Scraped from `smugcalls.com` into `Datasets/research_scan_20261208/smugcalls.jsonl`
 (14,746 rows; 2026-06-30 → 2026-12-07). No licence or terms were recorded at scrape
 time; the site is deliberately not in the citation ledger. Used internally by
-`smugcalls_signal.md` (F40) only; not redistributed.
+`smugcalls_signal.md` (F44) only; not redistributed.
 
 ## 4. Orangie YouTube transcripts [43]–[50] — third-party copyrighted content
 

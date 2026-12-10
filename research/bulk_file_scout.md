@@ -1,6 +1,7 @@
-# F41 — Scouting the four never-analysed bulk files
+# F45 — Scouting the four never-analysed bulk files
 
 **Date:** 2026-12-10
+**Renumbered 2026-12-10 (T24):** originally numbered F41, colliding with the internal F41 (corpus cross-check) of `redpump_launch_features.md`, which was committed earlier (`0d226d4`) and keeps F39/F40/F41.
 **Provenance:** internal project data only. All numbers below are computed from
 local files under `~/Documents/AI WORK/Datasets/` via read-only DuckDB. No
 external page is cited; nothing is added to the citation ledger. This is a
@@ -8,7 +9,7 @@ research/dry-run scout note, not a buy signal.
 
 ## Why this note exists
 
-After closing T14 (F40, smugcalls), the standing rule is to *change the SUBJECT
+After closing T14 (F44, smugcalls), the standing rule is to *change the SUBJECT
 of the analysis, not the metric*. Four bulk files had never been characterised:
 `migrations.parquet`, `research_scan_20261208/tick_sample.parquet`,
 `research_scan_20261208/gh.json`, `research_scan_20261208/zenodo.json`. This

@@ -1,6 +1,7 @@
-# F40 — smugcalls.jsonl: strong winner-identifier, NOT a profitable entry signal
+# F44 — smugcalls.jsonl: strong winner-identifier, NOT a profitable entry signal
 
 **Date:** 2026-12-10 · **Data window:** calls 2026-06-30 → 2026-12-07; ground-truth join confined to the corpus window 2026-06-05 → 2026-07-14.
+**Renumbered 2026-12-10 (T24):** originally numbered F40, colliding with the internal F40 (`description_length`) of `redpump_launch_features.md`, which was committed earlier (`0d226d4`) and keeps F39/F40/F41.
 **Provenance:** the call list is a local scrape of smugcalls.com (`Datasets/research_scan_20261208/smugcalls.jsonl`, 2.38 MB). All graduation / pump / P&L numbers below are computed from **our own corpus ground truth** (`pumpfun_corpus/tokens.parquet` + `trades/`), not from any smugcalls claim. No external page is cited; nothing added to the ledger. This is a research/dry-run finding, **not a buy signal**.
 
 ## Dataset
