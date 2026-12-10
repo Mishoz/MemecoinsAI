@@ -62,6 +62,25 @@ signal is not. Do not quote the +39% mean.
 The signal **generalises but decays**: 1.51× (train) → 1.33× (test). The test period is weaker
 overall (base 25.6% vs 31.2%). The OOS lift is modest and directionally consistent, not strong.
 
+### Correction robustness (T20, 2026-12-10) — verdict unchanged
+
+`KNOWN_ISSUES.md` §1.1 mandates the `*_corrected` columns over the originals
+(the uncorrected `dev_buy_pct` is ~2× inflated for the 109,561 supply-bug/mayhem
+tokens). T12 used the uncorrected column, so T20 re-derived every bucket on
+`dev_buy_pct_corrected` (`Datasets/t20_devbuy_corrected.py`, exit 0; joined
+n=5,689, of which 2,493 = 43.8% are mayhem; 180 graduates have NULL corrected
+values and drop out of the corrected buckets):
+
+| window | cohort | original | corrected |
+|---|---|---|---|
+| in-sample | 5–15% bucket | 41.1% (n=620), 1.39× | 40.9% (n=591), 1.39× |
+| OOS test | 5–15% bucket | 32.2% (n=171) | 33.5% (n=170) |
+
+Only 109 of ~600 bucket members change membership under the correction. The
+supply-bug inflation does **not** explain the pumper-rate lift; the MARGINAL
+verdict stands as written. (T20's lifts are quoted against the all-row base;
+the table above's 1.33× is against the non-signal cohort — 32.2/24.3 reconciles.)
+
 ## Verdict
 
 `dev_buy_pct` 5–15% is a **real but weak-to-moderate pumper-identification signal** that
