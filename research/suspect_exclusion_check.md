@@ -67,6 +67,18 @@ Two implications, both caveats rather than edges:
 - **The NULL-suspect cohort's cause is unverified** (DOA vs artifact).
 - Concentration buckets use the §1.1-mandated `initial_top10_pct_corrected`
   column; the suspect rule uses `top10_pct_suspect` as flagged by the dataset.
+- **New caveat (found while closing T18):** `KNOWN_ISSUES.md` §5.1 documents a
+  Jun 9–10 regime break in which `initial_holder_count`'s maximum changed from
+  exactly 54 to exactly 20, and `initial_top1/5/10_pct` "move in lockstep" with
+  it (holder count is the denominator context for those percentiles). The
+  concentration columns are therefore **non-stationary across that boundary**, so
+  the absolute bucket rates above mix two measurement regimes and should not be
+  over-read as a stable concentration→graduation dose-response. This does **not**
+  affect the suspect-exclusion conclusion (the break applies equally to suspect
+  and non-suspect rows, so the with/without comparison is unaffected). Related:
+  §3.4/§5.5 put a bounded `curve_pct_depleted` overshoot (capped at exactly
+  110.0) that jumps from <2% to 8–11% starting Jul 4 — a caveat for any
+  curve-derived feature, none of which this probe uses.
 
 ## What this changes
 
