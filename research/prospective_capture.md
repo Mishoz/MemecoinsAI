@@ -167,5 +167,47 @@ planning, directional only, no signal claims.
   tokens). Recheck the join rate as n grows; if it stays near 0, the store
   needs its own outcome labeling (sniffer-side resolution pass or a mint-list
   handoff to the tracker) before it can answer any outcome-relative question.
+  **T45 RESOLVED: elapsed-time artifact, no divergence — see addendum below.**
 - No code changed; store schema verified end-to-end (ts/iso/mint/symbol/
   creator/bonding_curve/real_sol/v_sol/complete/n_samples).
+
+## T45 addendum — T44 follow-up resolved: no population divergence (2026-12-10)
+
+Probes: `Datasets/t45_join_recheck.py` (+ `t45_out.txt`, `t45_out2.txt`),
+runs 2026-12-10 09:08:44 and 09:17:38 UTC, plus an inline first-contact
+delta check between them (~09:09 UTC).
+
+- **T44's 0/43 join was an elapsed-time artifact, not divergence.** First
+  pass (09:08 UTC): 0/63 sniffer mints had outcome rows, but all 63 were
+  <27 min old (med 13) — the store was 27 minutes old and the resolution
+  window is 30 min, so nothing was resolvable yet. After a ~9-minute wait
+  (09:17 UTC): 13/94 joined, and **3/3 of mints past the 30-minute line had
+  outcome rows** (the other 10 joiners were 30–35 min old, resolved by
+  window expiry or early graduation). The tracker's own young-mint pipeline
+  agrees: 101/186 (54.3%) of mints first-seen <60 min already carried
+  outcomes at probe time.
+- **Population overlap is complete and near-simultaneous.** 94/94 sniffer
+  mints appear in the tracker's `launch_trajectories` population (63/63 and
+  65/65 on the earlier passes). First-contact delta (sniffer − tracker):
+  med −6s, range −17s..+119s — the tracker typically sees each mint seconds
+  before the sniffer; same firehose, same population. Top-50 symbol overlap
+  50/50. T44's candidate cause (ii) is REFUTED; cause (i) (youth) is the
+  whole story.
+- **No labeling path needed.** The tracker already resolves the sniffer's
+  mints; `pump_trajectories.jsonl` joins to `launch_outcomes.jsonl` by mint.
+  The store can answer outcome-relative questions — including the F61-
+  blocked ex-ante question (first-60s reserve dynamics vs eventual outcome)
+  — once n is large enough. Constraint remains accumulation time, not
+  plumbing.
+- **Schema note:** `launch_trajectories.jsonl` carries no creator field
+  (0 tracker creators found); the sniffer store carries creator +
+  bonding_curve + per-push real_sol/v_sol. The two stores are complementary;
+  creator-level prospective analysis must use the sniffer store.
+- **Watchlist criteria (from the T39/T40 code audit, sanity-checked here):**
+  the sniffer subscribes to discovered bonding curves up to max_subs=120
+  with LRU eviction. Observed concurrency is far below the cap (med store
+  lifespan 156s at ~157 mints/h → ~7 concurrent), and the store's mint rate
+  (~157/h) approaches the tracker's first-seen rate (~186/h) — so the store
+  population is near the full new-token population with minimal selection
+  bias. Evict rows stay tagged (`ev: "evict"`) for any future cap pressure.
+- No code changed.
