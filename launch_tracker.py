@@ -101,11 +101,20 @@ DEAD_QUIET_SEC = 240.0  # quiet for 4 min → eligible for "dead"
 ACTIVE_SOL = 2.0      # ≥2 SOL raised ⇒ real trading ⇒ mcap proxy reliable
 DEAD_SOL = 1.0        # <1 SOL raised ⇒ no meaningful buying
 STRONG_SOL = 10.0     # ≥10 SOL raised ⇒ strong buy pressure
-# Graduation sanity floor. Buying out the bonding curve needs tens of SOL
-# (~85 on pump.fun), so a `complete=true` / account-gone signal with negligible
-# reserves is an ANOMALOUS account (wrong/stale bondingCurveKey, or a closed/
-# reused account), not a real graduation. Observed 2026-12-06: four mints
-# decoded complete=true at 0.00-0.03 SOL raised. Guard both graduation paths.
+# Graduation sanity floor. Buying out the bonding curve needs ~85 SOL on
+# pump.fun (full buyout from the creation state = 85.01 SOL -> mcap 410.9),
+# so a `complete=true` / account-gone signal with negligible reserves means
+# the tracker never observed the curve fill. T34 (2026-12-10, on-chain probes
+# via mainnet-beta): for the 48 mints frozen at progress=1.00 this is an
+# INSTANT GRADUATION — the curve was bought out within seconds of creation and
+# migrated before the first poll, so the tracker only ever reads the
+# post-migration state (complete=true, reserves drained, MSR=0). The earlier
+# "wrong/stale bondingCurveKey or closed/reused account" hypothesis is
+# REFUTED for this cohort: the mints, curves and migrations are all real
+# on-chain (Token-2022, authorities renounced, 1000+ sigs each). The guard
+# still does its job — it separates observed graduates (MSR >= floor) from
+# missed instant graduates (MSR ~ 0). Observed 2026-12-06: four mints decoded
+# complete=true at 0.00-0.03 SOL raised. Guard both graduation paths.
 MIN_GRADUATION_SOL = 10.0
 
 # --- T31 data-quality constants (verified on-chain 2026-12-10) ---

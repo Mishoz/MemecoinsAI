@@ -1,13 +1,14 @@
-# Capture-Infrastructure Audit + Fixes (T31)
+# Capture-Infrastructure Audit + Fixes (T31) + Complete-Flag Anomaly Resolution (T34)
 
 Provenance: internal only — `launch_tracker.py` source audit (592-line pre-fix
 version, git history ae11f77..ea9065f), on-chain probes via free public RPC
 (`api.mainnet-beta.solana.com`: getSignaturesForAddress, getMultipleAccounts,
-bonding-curve account decode), and the 2026-12-06..09 capture window
+getTransaction, bonding-curve account decode), the `data/hot_launches.log`
+scanner cross-check, and the 2026-12-06..10 capture window
 (`data/launch_trajectories.jsonl` 383,994 rows / 5,148 mints at audit time;
 `data/launch_outcomes.jsonl` 4,697 mints). Fixes committed db4076b
-(2026-12-10), smoke-verified live. No external sources; internal numbers, no
-ledger citations.
+(2026-12-10), smoke-verified live; T34 probes run 2026-12-10. No external
+sources; internal numbers, no ledger citations.
 
 ## Question
 
@@ -15,7 +16,11 @@ F53 (`sub1h_exit_edge.md`) flagged `launch_trajectories.jsonl` as usable for
 within-mint ratios but not for levels or launch-moment analysis: 38.5% unusable
 mints, tracker-relative age, graduates first contacted at progress med 0.907,
 level inconsistencies. T31 asked: is the capture infrastructure itself sound,
-what exactly is broken, and can free RPC fix any of it?
+what exactly is broken, and can free RPC fix any of it? T34 asked the standing
+follow-up: are the 48 mints frozen at progress=1.00 (complete=true, zero
+reserves, flagged anomalous_complete) late-contacted graduates, DOA decode
+artifacts, or wrong/stale bondingCurveKey reads — and what filter rule does
+that imply for the fresh-window re-runs?
 
 ## Findings
 
@@ -118,6 +123,67 @@ what exactly is broken, and can free RPC fix any of it?
   06:33:33 (launch_tracker + pumpfun_scanner --loop without --alert +
   social_capture); fresh window accumulating since.
 
+### F60 — The frozen-at-1.00 class is RESOLVED: genuine instant graduations (buyout within seconds of creation), not decode artifacts or wrong keys (T34, 2026-12-10)
+
+The standing T31 open item: 48 mints (of 1,842 never-showing-nonzero-mcap)
+first-contact frozen at progress=1.00 with complete=true and zero reserves,
+plus the anomalous_complete rows. Three probes (offline state, scanner
+cross-check, on-chain via mainnet-beta) converge on one verdict.
+
+- **Offline state (48 mints, window 2026-12-06 21:21 → 2026-12-10 04:37
+  UTC).** complete=true on EVERY row from the first snapshot; progress frozen
+  at 1.00 (within-mint spread med/max 0.0000); sol_raised = 0.0 and
+  mcap_sol = 0.0 on every row; contact immediate (first_ts − created_at med
+  0.0 s, max 15.0 s, 0/40 > 60 s) → the tracker is NOT late; the event
+  arrives already complete. initial_mcap_sol med 43.2 / p75 304.5 / max
+  410.9 vs 28.3 for all other mints → the curve was ALREADY FILLED when the
+  create event fired. 22/48 also carry migration_event; 41/48 have outcome
+  rows (the 7 without are old Dec 6-9 mints lost at daemon kills pre-T31-fix
+  — the exact in-flight-track loss the graceful shutdown now prevents; all 7
+  show the identical frozen state).
+- **Buyout math + scanner cross-check.** A full buyout from the creation
+  state needs exactly 85.01 SOL → mcap 410.9; a ~69 SOL partial cluster →
+  304.5. `data/hot_launches.log` (written by our own pumpfun_scanner.py)
+  contains 26/48: ALL first-seen at age=0.0m, dev buys med 9.06 SOL (p25
+  0.89 / p75 69.0 / max 85.01; 7/26 ≥ 50 SOL), 4 mints marked GRADUATED
+  (ACR, ALM, LILPUMP — 5 scanner lines), only 3/26 liq > $0, 26/26 mint AND
+  freeze renounced. The 85.01/410.9 pair repeats across 3 different creators
+  → a shared playbook, not one wallet.
+- **On-chain, mainnet-beta authoritative (6 sampled mints).** All exist:
+  Token-2022, decimals=6, mint+freeze authorities renounced, real supplies
+  (8.7e14–2.0e15 raw). All SATURATED at ≥ 1,000 signatures on mainnet-beta
+  vs 1–2 on publicnode for the same mints → F56's index gap reconfirmed;
+  mainnet-beta is the authoritative source for launch-era signature history.
+  Creation-era activity is visible: B7ieTSR sigs at −112 s..−0 s (failed
+  Custom 6040 bot txs + real buys); 5hignjC pump-owned curve accounts
+  (curve discriminator, len=206) among −278 s..−239 s keys; 6UmpTrfq 959
+  sigs within ±1 h incl. a large-fee (289,285) tx. Some sigs PRE-date
+  created_at → created_at is the feed's relay/emit time, not on-chain
+  creation.
+- **Mechanism.** Dev/bundler buys out the curve within seconds of creation →
+  r_tok → 0 → complete=true → migration drains reserves (r_sol → 0) →
+  PumpPortal's create event fires at/after completion carrying the post-
+  buyout mcap → the tracker's first poll reads the frozen post-migration
+  state → flagged anomalous_complete (MSR = 0 < MIN_GRADUATION_SOL). The
+  tracker's reads were ACCURATE; the capture missed the entire lifecycle
+  (create → buyout → graduate → migrate) inside the feed event's latency
+  window. This is the extreme tail of F54's "graduates remain late-contacted"
+  finding — not minutes late, but late by the whole lifecycle.
+- **Filter rule (unblocks T31-4).** The existing usable-snapshot filter
+  (mcap_sol > 0) ALREADY excludes all 48 (every row mcap = 0); no new filter
+  needed. Data-quality rules added: (a) exclude anomalous_complete-flagged
+  mints from launch-lifecycle / initial-state analysis — their
+  initial_mcap_sol is post-buyout, not creation-state; (b) initial_mcap_sol
+  is creation-state-reliable only for non-anomalous mints; (c) for signature
+  history use mainnet-beta, not publicnode (F56).
+- **Tracker guard: no code change.** anomalous_complete (complete + MSR < 10
+  SOL) correctly separates observed graduates (MSR ≥ floor) from missed
+  instant graduates (MSR ≈ 0). The MIN_GRADUATION_SOL docstring was updated
+  to record the confirmed mechanism (the wrong/stale-key hypothesis is
+  REFUTED for this cohort). Optional future refinement (NOT implemented):
+  use contact_delay_sec to label instant graduates at first contact (large
+  delay + complete=true on the first poll).
+
 ## Caveats
 
 - contact_delay_sec carries ±seconds noise (blockTime granularity + clock
@@ -135,6 +201,15 @@ what exactly is broken, and can free RPC fix any of it?
 - All audit numbers are from the single 2026-12-06..09 window; fresh-window
   re-verification (T30b + F21/F50 re-runs on flagged data) pending
   accumulation.
+- T34: the 22/48 frozen mints NOT in `hot_launches.log` are a scanner coverage
+  gap (feed subscription/seen-set), not a different mechanism — they share the
+  identical frozen state. The 6-mint on-chain sample is small; the verdict is
+  corroborated by the 26/48 scanner match + identical offline state.
+- T34: mint supplies vary (8.7e14–2.0e15 raw vs the 1e15 standard) →
+  launch-tool variants exist; the 85.01→410.9 buyout math holds for the
+  standard-curve cluster, feed mcap values are quoted as reported. The Custom
+  6040 failed launch txs (bot/MEV attempts) are not fully characterized (some
+  txs pruned from public RPC).
 
 ## What this changes (T31)
 
@@ -151,3 +226,27 @@ what exactly is broken, and can free RPC fix any of it?
   should not exclude r_sol ≈ 0 rows (healthy creation state).
 - Identification-not-profit discipline unchanged: the guards are data-quality
   labels, never trade signals.
+
+## What this changes (T34)
+
+- The T31 standing open item is CLOSED: the frozen-at-1.00 / anomalous_complete
+  class is explained as genuine instant graduations (buyout within seconds of
+  creation), not decode artifacts, DOA, or wrong/stale keys. The tracker's
+  curve reads were accurate throughout.
+- T31-4's usable-snapshot filter is unblocked: `mcap_sol > 0` already excludes
+  the entire class; the added rule is to drop anomalous_complete-flagged mints
+  from launch-lifecycle / initial-state analysis (their initial_mcap_sol is
+  post-buyout), while r_sol ≈ 0 rows stay usable for non-anomalous mints (F54
+  unchanged).
+- F54's "graduates remain late-contacted" is extended to its extreme: for
+  instant graduates the free feed delivers the event only after the whole
+  lifecycle, so the pre-graduation shape is unrecoverable on free data — the
+  on-chain route (mainnet-beta sig history) is the only place it exists.
+- publicnode signature retention is doubly confirmed inadequate (1–2 sigs vs
+  ≥ 1,000 on mainnet-beta for the same mints) → the standing cross-RPC-merge
+  rule (F56) now also names mainnet-beta as authoritative for launch-era
+  history, not just as a fallback.
+- Identification-not-profit discipline unchanged: the instant-buyout playbook
+  (85.01 SOL full buyout / ~69 SOL partial, renounced authorities, shared
+  across creators) is quantified for identification only; all offensive routes
+  remain closed (T30/T30b, F51-F52).
