@@ -84,3 +84,99 @@ trading is implied or enabled.
 - Correlation, not proven causation: high-volume wallets may simply BE the
   factory/bundler segment rather than "becoming" bad.
 - Directional. Do not generalize beyond the ~1-month window this data covers.
+
+## T29 — external wallet-reputation catalogue join (2026-12-10)
+
+Data: the same outcome file, since grown to 4,697 mints / 2,101 unique creators
+(launches 2026-12-06 12:07 → 2026-12-09 UTC), joined against the ansem_intel
+wallet catalogue from Diogenesprofesor/memecoins-solana [4] — "nuestro catálogo
+propio de billeteras", built by tracking pump.fun contracts and judging each
+wallet directly instead of trusting GMGN labels [55]. Eight small tables
+(~70 MB) were downloaded and read: `kol_clasificado` (213 wallets,
+limpio/sucio), `reputacion` (84,672 wallet verdicts computed 2026-08-30 →
+2026-09-01 from each wallet's whole history [56]), `repartidor` (2,578
+distributors/mules), `forense` (11,723 crash-window sellers), `wallet`
+(345,295 profiles), plus contract-keyed `sombra`, `token`, `plataforma_ca`.
+Probe: `~/Documents/AI WORK/Datasets/t29_kol_creator_join.py` (output
+`t29_out.txt`). The catalogue's reputation windows end ~3 months before the
+fresh window. Unlike the F18–F20 analyses above (internal data only), this
+section cites external documentation and goes through the citations ledger.
+
+### Finding F49 — external wallet reputation cannot cover fresh-launch creators
+
+| catalogue table | wallets | fresh-creator hits |
+|---|---|---|
+| kol_clasificado | 213 | 2 (0.1%) |
+| reputacion | 84,672 | 33 (1.6%) |
+| repartidor | 2,578 | 3 (0.1%) |
+| forense | 11,723 | 7 (0.3%) |
+| wallet | 345,295 | 71 (3.4%) |
+| **union** | **347,022** | **71 / 2,101 (3.4%)** |
+
+Contract-level overlap is zero: 0 of 4,697 December mints appear in `sombra`,
+`token`, `plataforma_ca`, or `forense` — the catalogue's contract tracking ends
+around 2026-09-01 [56]. Among the 71 covered creators, 27 carry a dirty flag
+(22 `es_mula`, 7 bot-flagged, 2 `kol_clasificado` sucio). Outcomes do not
+separate:
+
+| cohort | mints | graduated | dead | strong | med max SOL |
+|---|---|---|---|---|---|
+| covered creators | 394 | 3 (0.76%) | 79.4% | 6.6% | 0.0065 |
+| uncovered creators | 4,303 | 37 (0.86%) | 79.2% | 6.8% | 0.0116 |
+| dirty-flag creators | 160 | 1 (0.62%) | 73.1% | 10.0% | 0.0069 |
+
+Verdict: the route is closed. Fresh-launch creators are ~97% wallets the
+August catalogue never saw, and the covered minority shows no outcome
+separation — no cohort reaches the pre-registered n≥30 + 2× rule; the
+dirty-flag cohort graduates 1 in 160. External reputation import is not
+viable for fresh windows; in-window creator features (F18) remain the only
+usable creator dimension. The catalogue may still rank wallets active in
+Aug 2026, but that population is outside the ≤1-month rule anyway.
+
+### Finding F50 — in-window serial-creator dose-response replicates F18 (flag-passing)
+
+Buckets by mints-per-creator within the fresh window. Baseline across all
+4,697 mints: 0.85% graduation, 79.2% dead, 6.8% strong, median max SOL raised
+0.0108.
+
+| mints/creator | creators | mints | grad (lift) | dead (lift) | strong (lift) | med max SOL | flag rule |
+|---|---|---|---|---|---|---|---|
+| 1 | 1,596 | 1,596 | 1.63% (1.91×) | 68.9% (0.87×) | 11.8% (1.74×) | 0.204 | directional |
+| 2–4 | 327 | 845 | 0.47% (0.56×) | 81.4% (1.03×) | 6.4% (0.94×) | 0.028 | directional |
+| 5–9 | 99 | 637 | 0.78% (0.92×) | 81.0% (1.02×) | 6.1% (0.90×) | 0.004 | directional |
+| 10–99 | 79 | 1,619 | **0.31% (0.36×)** | 87.5% (1.10×) | **2.3% (0.34×)** | **0.000** | **FLAG** |
+
+The 10+ bucket passes the pre-registered rule on both graduation (0.36×) and
+strong-buying (0.34×) at n=1,619 — the F18 negative-creator signal replicates
+in a second, independent window. The capital-inflow gradient is monotonic and
+stark: median max SOL raised falls 0.204 → 0.028 → 0.004 → 0.000 across the
+dose (204× between the extremes), and 79 factory wallets produced 34% of all
+tracked mints in the window.
+
+T29 caveats:
+
+- In-window mint counts are NOT a leak-free ex-ante predictor — the final count
+  is unknown at launch time. F18's prior-launch-volume version remains the
+  leak-free form; F50 is an associational replication, usable mid-wave as an
+  identification filter ("this creator is already on mint #10 of the wave").
+- F49's coverage verdict is about this catalogue's Aug-2026 tracking window;
+  it does not prove wallet reputation is useless in general, only that it is
+  unimportable for fresh creators from this source.
+- The 1-graduate dirty-flag cohort is directional by construction.
+- Association, not causation: high-volume wallets may BE the factory segment.
+- Graduation is rare (0.85%); only the FLAG row has adequate n.
+
+## What this changes (T29)
+
+- Action item #7 in `research_sources.md` is closed: the ansem_intel KOL join
+  was pulled and tested; the external-reputation route is infeasible (F49).
+- F18's creator-volume negative signal now has two independent windows (F50
+  replicates it flag-passing) — the identification filter is robust.
+- Offensive candidate list unchanged: the execution/exit-side edge at sub-1h
+  horizons (`launch_trajectories.jsonl`) remains the only untested route.
+
+## Sources
+
+[4] https://huggingface.co/datasets/Diogenesprofesor/memecoins-solana
+[55] https://huggingface.co/datasets/Diogenesprofesor/memecoins-solana/resolve/main/ansem_intel/LEEME.md — ansem_intel wallet catalogue - LEEME (dataset docs)
+[56] https://huggingface.co/datasets/Diogenesprofesor/memecoins-solana/resolve/main/ansem_intel/reputacion/LEEME.md — ansem_intel/reputacion - LEEME (wallet verdict table docs)

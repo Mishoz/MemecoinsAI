@@ -70,7 +70,7 @@ Semantics of `peak` (post-call peak multiple from entry) and `tg` are UNVERIFIED
 (15,532 of 854,802), from an 825,123-launch study, page modified 2026-12-08 [28].
 Related Zenodo record: 4,356 calls with entry market cap and post-call peak [39].
 
-### A4. Diogenesprofesor/memecoins-solana — VERIFIED README, data not yet pulled
+### A4. Diogenesprofesor/memecoins-solana — ansem_intel small tables PULLED + tested (T29); rest not pulled
 Spanish-language catalogue, ~65M rows: `ansem_intel/` wallet catalogue late Aug
 2026 (19 tables, ~58M rows: who enters/exits each token, who dumps price, mules,
 distributors, bundles, plus `kol_clasificado` KOL wallet classification);
@@ -82,6 +82,15 @@ txs, holders archives, snipers, bundlers, detected rugs with creators, ~150,000
 contracts) [4]. Its README is honest that no edge survived costs after fees.
 Part of the data is Robinhood Chain (filter via the `cadena` column). Only the
 ansem_intel KOL tables are near the <=1-month rule; the rest is background.
+STATUS UPDATE 2026-12-10 (T29): the 8 small ansem_intel tables (~70 MB:
+kol_clasificado, reputacion, repartidor, forense, wallet, sombra, token,
+plataforma_ca) were pulled and joined against the fresh-window Dec 6-9 launch
+creators — route INFEASIBLE: 3.4% creator coverage (71/2,101), zero mint-level
+overlap, no outcome separation for dirty-flag creators (creator_reputation.md
+F49). The KOL/wallet-reputation layer is closed for fresh windows; F18's
+in-window creator-volume feature replicated flag-passing instead (F50). The
+large tables (bundle_edge ~2.7 GB, snapshot ~1 GB, tx_vivo ~215 MB, venta
+~317 MB) and memeseasson/legacy/loki_memoria/archivo_umbrella remain unpulled.
 
 ### A5. Other HF datasets — VERIFIED listings, contents unexplored
 - Agnuxo/memecoins-causal-source-archive-20261109: Apache-2.0 causal source
@@ -265,8 +274,9 @@ by the free/self-serve rule.
 5. Add pumpdata.fun/stats.json as a daily regime benchmark when daemons run [27].
 6. Read Zenodo look-ahead-bias [35] and alpha-without-access [38] BEFORE building
    any backtest on the new data.
-7. Pull the small `kol_clasificado` / ansem_intel CSVs from A4 for a KOL wallet
-   reputation layer [4].
+7. DONE 2026-12-10 (T29): ansem_intel small tables pulled and joined vs fresh
+   Dec 6-9 creators — route INFEASIBLE (3.4% coverage, no discrimination;
+   creator_reputation.md F49/F50) [4].
 8. Evaluate GeckoTerminal as the scanner tab's second live feed (verified keyless
    today, 30/min reported) [42][17].
 
@@ -282,7 +292,7 @@ by the free/self-serve rule.
 | GeckoTerminal [42] | yes, live pools | real-time | YES |
 | streppy [1] | yes, tx-level | Sep 1 - Nov 17 | GATED since 2026-12-09 (401) [54] |
 | memelaunch (on disk) | yes, graduates | Oct 16 - Nov 30 | PARTIAL |
-| Diogenesprofesor [4] | yes, wallets | Aug-Oct 2026 | PARTIAL (ansem_intel) |
+| Diogenesprofesor [4] | yes, wallets | Aug-Oct 2026 | TESTED — route closed (T29, F49) |
 | corpus / red_pump (on disk) | yes | May-Jul 2026 | NO (background only) |
 
 Bottom line: no free per-token dataset fully covers 2026-12-01 to 2026-12-08 at
