@@ -319,6 +319,83 @@ T32 caveats:
   the SAT vol1 cell overlaps the F58 saturated component. Multiplicity family
   for the note is T32+T33 combined (~40 comparisons, α'≈0.0013).
 
+## T36 — metadata URI presence (`has_uri`) is not a reliable ex-ante marker (2026-12-10)
+
+Data: `data/social_metadata.jsonl` (20,481 rows → 20,216 unique mints;
+captures 2026-12-06 16:31 → 2026-12-10 07:36 UTC) joined against
+`data/launch_outcomes.jsonl` (5,169 mints; launches 2026-12-06 12:07 →
+2026-12-10 07:04 UTC) → **3,266 joined mints**. `has_uri` is recorded by
+`social_capture.py` straight from the PumpPortal create-event payload
+(`uri`/`metadataUri`, L96/L104) — a genuine ex-ante observation of dev
+launch-prep made before any trading; `meta_fetched` is a separate field and the
+contingency table confirms the two are not conflated (no create event has a
+fetched URI without carrying a URI). Probe:
+`~/Documents/AI WORK/Datasets/t36_has_uri.py` (output `t36_out.txt`). INTERNAL
+dataset analysis — no external source cited, so it does not go through the
+citations ledger.
+
+### Finding F62 — `has_uri=False` is a creator-concentrated, partly-degenerate mixture, not a usable discriminator (NEGATIVE)
+
+Only 54 of 3,266 joined mints (1.65%) were created without a metadata URI.
+Clean baseline (excluding the F60 `anomalous_complete` class, n=3,226):
+graduation 1.12%, dead 76.8%.
+
+| cell | mints | grad | dead | strong |
+|---|---|---|---|---|
+| has_uri=True | 3,172 | 1.13% | 77.2% | 7.3% |
+| has_uri=False | 54 | **0.00% (0/54)** | **50.0%** | 7.4% |
+
+The zero-graduate cell is **underpowered, not informative**: at the 1.12%
+baseline a 54-mint cell expects ~0.6 graduates, and P(≤0 | n=54, p=0.0112)
+= 0.55. The mechanical flag rule (n≥30, <0.5× lift) fires on the 0.00× lift,
+but that is a **false flag** — unlike the program's earlier flagged zero cells
+(F50 10+ bucket expected ~14 graduates; F59 non-sat 10+ expected ~6.6), this
+cell expects <1 event, so its zero carries no evidence. A lift-based rule can
+fire on any zero cell whose expected count is below 1.
+
+The only statistically strong contrast is the dead deficit (50.0% vs 76.8%,
+raw P(dead ≤ 27) ≈ 1.8e-5), and it is **confounded**:
+
+- **Creator concentration.** One creator (`58Zm2RGY…`) accounts for 26 of the
+  54 no-URI mints (48%) at a 42.3% dead rate of their own. Removing that single
+  creator leaves 16/28 dead (57.1%), P = 0.0175 — which does not survive
+  multiplicity control.
+- **Heterogeneous / degenerate create events.** The cell mixes 16 mints with
+  empty symbol AND name in the social record, 15 no-pattern outcome records of
+  which 14 have no trajectory rows at all (degenerate tracker records, not real
+  launches), and 4 strong_buying mints that are all empty-symbol. It is not a
+  coherent "dev chose no URI" behavioral cohort.
+- **F60 check.** 0 of the 54 carry `anomalous_complete`, so the instant-
+  graduation class is not contaminating the cell — the confounding is
+  creator/artifact, not F60.
+
+The truly-clean no-URI subset (not the top creator, symbol+name present, has
+patterns, has a trajectory) is n=12, 12/12 dead (100%), 0 graduates — but n=12
+is underpowered and the subset is a post-hoc cleaning, so this is exploratory
+only.
+
+Verdict: **NEGATIVE.** Metadata-URI presence is not a reliable ex-ante
+identification marker. The no-URI cell is a creator-concentrated, partially
+degenerate mixture; its grad-zero is underpowered (a false flag) and its dead
+deficit does not survive creator deconfounding + multiplicity. Directional
+(underpowered, exploratory) hypothesis for future powered testing: no-URI
+launches may form an avoidance cohort (100% dead in the clean n=12 subset), but
+this needs a window with ≥30 clean no-URI mints before it can be tested.
+
+T36 caveats:
+
+- Identification only. Monetization is closed (T30/T30b, F51-F52): no
+  tradeability, entry, or profit claims attach to any T36 cohort.
+- `has_uri` is a create-event field, so it is only as clean as the PumpPortal
+  WS feed; the empty-symbol/no-pattern members show the feed emits degenerate
+  create events that a live consumer must filter (sym+name present, has
+  trajectory, has patterns) before treating `has_uri` as behavioral.
+- The joined set (3,266) is ~63% of outcome mints; the ~1,900 unjoined mints
+  lack a social record (WS gaps / non-pumpfun mints) and are excluded, not
+  treated as has_uri=True.
+- Single ~4-day window (recency gate satisfied); the clean-subset 100%-dead
+  observation is directional by construction (n=12).
+
 ## What this changes (T29)
 
 - Action item #7 in `research_sources.md` is closed: the ansem_intel KOL join
@@ -348,6 +425,23 @@ T32 caveats:
   10+ launchers as the sharpest negative cohort (0/775 graduates, 0/775
   strong_buying, 94.5% dead) — a cleaner factory detector than the pooled
   volume bucket (F50).
+
+## What this changes (T36)
+
+- The metadata/URI feature family is closed: `has_uri` is not a usable ex-ante
+  discriminator (F62). Together with T28b (tweet content NEGATIVE, F46-F48) and
+  F47 (no-socials avoidance), the social/feed-metadata dimension carries no
+  reliable fresh-window identification signal beyond creator volume.
+- Methodological lesson recorded in F62: the pre-registered lift-based flag rule
+  (n≥30, >2×/<0.5×) can FALSE-flag an underpowered zero cell (expected count
+  <1). Future zero-cell cohorts must also report the expected count and P(≤0);
+  a flag on a cell expecting <1 event is not evidence. This is the first cohort
+  in the program where a flagged zero cell fails that sanity check.
+- Data-quality fact: `has_uri=False` create events are dominated by a few
+  creators and by degenerate/empty-field events — a capture-side mixture that
+  any future use of the social feed must filter (sym+name present, has
+  trajectory, has patterns) before treating `has_uri` as behavioral.
+- Identification-only; monetization remains closed (T30/T30b, F51-F52).
 
 ## Sources
 
