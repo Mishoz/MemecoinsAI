@@ -12,7 +12,17 @@ confirmed. EXCLUDED = paid or credential-gated, deliberately not pursued.
 
 ## A. Bulk historical datasets (free, downloadable)
 
-### A1. streppy/solana-pump-open — VERIFIED, top pick for fresh window
+### A1. streppy/solana-pump-open — was VERIFIED 2026-12-08; GATED (401) since 2026-12-09, now EXCLUDED
+STATUS UPDATE 2026-12-10: the dataset flipped to `gated: "manual"` on the HF API
+[54]. Every file URL (`daily/dt=.../...parquet` via resolve) now returns HTTP 401
+with "Access to dataset streppy/solana-pump-open is restricted. You must have
+access to it and be authenticated to access it." The listing/description is still
+public and still says "Public, zero-token ... decoded Parquet data" [54] — the
+vendor description and the gating flag contradict each other; trust the 401.
+Recon artifact: `Datasets/t28_streppy_recon.py` (2026-12-09). Excluded per the
+credential-gating rule (no account, no request for manual access — the data's
+Nov 7-17 window is also now out of the <=1-month rule). The verified schema
+notes below are kept for the record only.
 MIT-licensed daily partitions of decoded pump.fun + PumpSwap on-chain activity,
 2026-09-01 to 2026-11-17 (47 complete UTC days plus anchor epochs), served as
 Parquet under `daily/dt=YYYY-MM-DD/` and readable over plain HTTP with DuckDB
@@ -234,13 +244,16 @@ do not ask the user to paste credentials into chat.
 loopholetape per-token Parquet (9 USDC x402); pumpdata.fun archives ($5/day,
 $100/month, $600 for 6-12 months); Bitquery (from $300); SolNook full unbiased
 archive (gated); X API (pay-per-use); j7tracker (JWT + wallet key); Kaggle
-dataset (account login). All excluded by the free/self-serve rule.
+dataset (account login); streppy/solana-pump-open (gated=manual since 2026-12-09,
+all file URLs 401 [54] — was free and verified 2026-12-08, see A1). All excluded
+by the free/self-serve rule.
 
 ## F. Prioritized action list
 
-1. Query streppy daily partitions over HTTP with DuckDB for the Nov 7-17 window:
-   graduation events, buy/sell event patterns, pool-opening reserves — free, no
-   download, respects the four documented traps [1].
+1. BLOCKED 2026-12-10: Query streppy daily partitions over HTTP with DuckDB for
+   the Nov 7-17 window — dataset is now gated=manual (401 on all file URLs [54]);
+   window is out of the <=1-month rule anyway. Original plan kept in A1 for the
+   record [1].
 2. Join Smurfetc calls (fresh tail to 2026-12-07) against our live outcomes and
    the streppy window: call -> peak -> drawdown at our measurable horizons [3].
 3. Parse all 12 fengwbd sample days: test whether `risk_score`,
@@ -267,7 +280,7 @@ dataset (account login). All excluded by the free/self-serve rule.
 | loopholetape JSON [41] | no, aggregates | live | YES |
 | DexScreener feeds [C2] | yes, live | real-time | YES |
 | GeckoTerminal [42] | yes, live pools | real-time | YES |
-| streppy [1] | yes, tx-level | Sep 1 - Nov 17 | PARTIAL (Nov 7-17) |
+| streppy [1] | yes, tx-level | Sep 1 - Nov 17 | GATED since 2026-12-09 (401) [54] |
 | memelaunch (on disk) | yes, graduates | Oct 16 - Nov 30 | PARTIAL |
 | Diogenesprofesor [4] | yes, wallets | Aug-Oct 2026 | PARTIAL (ansem_intel) |
 | corpus / red_pump (on disk) | yes | May-Jul 2026 | NO (background only) |
@@ -333,3 +346,4 @@ GeckoTerminal) covering the last 24h in real time.
 [51] https://pump.fun/docs/mayhem-mode
 [52] https://pump.fun/docs/mayhem-mode-disclaimer
 [53] https://huggingface.co/datasets/Slinky21/Pumpfun_Memecoin_Corpus
+[54] https://huggingface.co/api/datasets/streppy/solana-pump-open

@@ -78,6 +78,84 @@ stays alive long enough to be rugged, while factory/no-social coins die
 immediately. So social presence trades instant-death risk for rug risk; it does
 not predict graduation (organic grad 0.5% vs no-tweet 0.8%).
 
+## T28b — content join (2026-12-10): the pre-registered follow-up, answered at content level
+
+`tweet_fetch.py` completed: 2,164 tweet ids from the metadata URLs — 1,628
+fetched, 529 deleted/404, 7 transient errors. Joined against
+`launch_outcomes.jsonl` (4,697 mints, launches 2026-12-06 12:07 → 2026-12-09
+19:30 UTC): **455 tweet→mint pairs, 455 unique mints**. Probe:
+`Datasets/t28b_tweet_content_join.py` (EXIT=0, output `t28b_out.txt`).
+Pre-registered flag rule: a cohort counts only if n≥30 AND a >2× or <0.5× lift
+on grad/strong/dead vs the joined baseline; everything else is directional.
+
+### Finding F18 — tweet presence: graduation flat, SOL inflow ~11–16× (adequate n, observational)
+
+| cohort | n | graduated | dead | strong_buying | med max_sol_raised |
+|---|---|---|---|---|---|
+| tweet link present | 455 | 0.9% | 62.2% | 9.5% | 0.159 SOL |
+| no tweet link | 4,242 | 0.8% | 81.0% | 6.5% | 0.010 SOL |
+
+Excluding migration+graduated rows the inflow gap survives: 0.0988 vs 0.0089
+SOL median (11.1×, n=415/4,132). Median observation age is 0.5 h in both
+cohorts — no age confound. The `migration_event` lift (8.4% vs 1.7%, 4.9×) is
+NOT a quality signal: migration_event is a raw on-chain label — of 112 such
+rows only 4 are migration-only, 50 co-occur with dump patterns and 58 with
+dead(no_buying). Reading: tweet links mark launches that attract real SOL
+inflow and are less likely to be instantly dead, but graduation does not move.
+Consistent with F15/F17 (presence ≠ graduation) and F11 in
+`fresh_window_features.md`. Identification/capital-attraction signal, not an
+offensive edge; observational — professionalized launches likely attract both
+the link and the capital (no causal claim, no tradeability claim).
+
+### Finding F19 — factory/recycled replication at content level; big-account and stale-link markers (all directional)
+
+- Tweet on exactly 3 mints: 90.6% dead, strong 1.9%, medMSR 0.001 SOL (n=53)
+  — replicates F17's factory-dead pattern at tweet-id granularity (F17 used
+  URL reuse ≥5 mints; same direction, different cut).
+- Tweet on 1 mint: medMSR 0.443 SOL (n=319) — the highest-inflow cohort.
+- Author followers 1K–10K: grad 2.8% (2/71), strong 21.1%, medMSR 1.086 —
+  best cell, directional (grad_n=2).
+- Authors 100K+ followers: 38 pairs, grad 0, dead 70–94%, strong ≤10% —
+  big-account links (incl. elonmusk ×24, viral unrelated tweets) mark dead
+  mints; consistent with a fake-association reading.
+- Tweet age: 270/455 fetched tweets were posted 0–1 h before launch (true
+  launch tweets); links >6 h old: 33 pairs, dead 78.8%, strong 0% — stale or
+  recycled links mark dead mints (directional; consistent with F16/F17).
+
+### Finding F20 — deletion is not a marker; engagement bimodal; text features directional only
+
+- Deleted/404 tweets (145 pairs) vs fetched (310): grad 0.7% vs 1.0%, dead
+  62.8% vs 61.9%, medMSR 0.115 vs 0.230 — no discrimination; the "rug-deletion"
+  hypothesis is NOT supported in this window.
+- Engagement rate: ER<1% (n=91) strong 2.2% vs ER>5% (n=219) strong 13.2%; no
+  1–5% cell exists (bimodal) — ignored tweets mark low-activity launches.
+- Text length 50–150 chars: worst cell (dead 80.8%, strong 2.7%, medMSR 0.002,
+  n=73); <50 chars: grad 2.8%, medMSR 0.667 (n=36); $cashtag present: strong
+  17.6% (n=51) — directional only.
+
+### T28b verdict
+
+**No content cohort passes the pre-registered flag rule.** The content-join
+follow-up closes NEGATIVE at the content level: within tweet-attached launches,
+no fetched content feature (author size, engagement, text, deletion, age)
+separates winners from losers at n=455 / 4 graduates. The only adequate-n
+observation is F18 (capital inflow, not graduation). F17's factory URL-reuse
+filter remains the only outcome-tested social artifact, and it is a negative
+filter. Offensive candidate #2 in `fresh_window_features.md` is answered:
+negative.
+
+### Caveats (T28b)
+
+- 4 graduates in the joined subset: every cell except the F18 presence
+  comparison (n=455 vs 4,242) is directional.
+- F18 is observational; no causal or tradeability claim (T26/T27 discipline:
+  identification ≠ profit).
+- Follower counts and engagement are as of fetch (2026-12-09), not launch time;
+  "deleted" = fxtwitter 404 and may include platform-side takedowns of
+  legitimate tweets.
+- Join coverage: 455 of 19,728 captures carry outcome labels; the tracker
+  catches ≈0.4% of the launch universe (F14 caveat applies).
+
 ## Caveats
 
 - Graduation counts are tiny (4 vs 22); presence differences are directional.
@@ -91,7 +169,11 @@ not predict graduation (organic grad 0.5% vs no-tweet 0.8%).
 ## What this changes
 
 Social presence is not a buy trigger and probably a mild negative. The actionable
-new artifact is the factory filter: tweet-URL reuse ≥5 mints/≤30 min. Next step
-(content join) will test whether factory tweets are templated — if yes, a
-real-time "factory batch" detector becomes possible from metadata alone, before
-any price action.
+new artifact is the factory filter: tweet-URL reuse ≥5 mints/≤30 min. The
+content join that F16 pre-registered is now DONE (T28b section above): factory
+tweets are NOT distinguishable by fetched content beyond URL reuse — templated
+text, author size, engagement, and deletion status all fail the flag rule — so
+the metadata-only URL-reuse detector remains the actionable artifact, and the
+content-level offensive candidate is closed negative. One adequate-n observation
+survives (F18): tweet-attached launches draw ~11× median SOL inflow without a
+graduation lift — an attention/capital marker, not a trade signal.

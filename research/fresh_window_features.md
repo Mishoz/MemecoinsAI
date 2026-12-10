@@ -94,12 +94,21 @@ reproduce it from raw data first.
 The fresh unbiased window CONFIRMS the biased live-data conclusion: there is no
 clean launch-time discriminator (features, risk scores, or social presence).
 Remaining offensive candidates, in priority order: (1) execution/exit-side edges
-from the trade ledger at sub-1-hour horizons; (2) the tweet-CONTENT join now that
-fxtwitter/syndication are verified (content quality, not presence); (3) streppy
-tx-level data for Nov 7-17 for pre-open buy detection (`post_complete_buy_event`).
+from the trade ledger at sub-1-hour horizons; (2) ~~the tweet-CONTENT join now
+that fxtwitter/syndication are verified (content quality, not presence)~~ —
+ANSWERED 2026-12-10 (T28b, `tweet_factory.md`): NEGATIVE at the content level —
+no fetched content feature passes a pre-registered flag rule at n=455/4
+graduates; only adequate-n observation is capital inflow (graduation flat);
+(3) ~~streppy tx-level data for Nov 7-17 for pre-open buy detection
+(`post_complete_buy_event`)~~ — BLOCKED 2026-12-10: the HF dataset is now
+`gated: manual` (every file URL returns 401 "You must have access to it and be
+authenticated"; [54]); credential-gated sources are excluded per repo policy —
+recon artifact `Datasets/t28_streppy_recon.py`. Candidate (1) is the only
+remaining offensive route.
 
 ## Sources
 
 [2] https://huggingface.co/datasets/fengwbd/solana-pumpfun-unbiased-ticks
 [18] https://github.com/HunterParass/memecoin-bot-postmortem
 [27] https://pumpdata.fun/stats.json
+[54] https://huggingface.co/api/datasets/streppy/solana-pump-open
