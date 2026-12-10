@@ -107,3 +107,30 @@ The follow-up named above was implemented the same day (commit following `3e270b
 - This is the launch-era substrate F61 showed unreachable retrospectively for graduates. No
   analytical claim yet — the file must accumulate before any feature work, and identification ≠
   profit still applies to anything mined from it.
+
+## T41 addendum — Dec 9 coverage gap root-caused (2026-12-10)
+
+The F65 coverage observation is resolved: it was a **tracker outage plus an unstable
+partial-coverage run**, not a pipeline handoff failure. Probe: `Datasets/t41_coverage_gap.py`
+(`t41_out.txt`, run 2026-12-10 10:53 EET).
+
+- **Hard dead window Dec 9 06:00-15:23 UTC** (~9.4 h): zero launch_tracker trajectory rows in
+  06-14 UTC and ~zero outcomes; hourly rows drop 6,528 → 3,831 → 0. No daemon was running
+  (old pre-T31 run's log ends Dec 7 14:04 local; the next logged run starts Dec 9 17:23).
+- **The Dec 9 15:23-20:00 UTC run (`data/tracker.log`) was unstable**: 27 `streaming`
+  (re)connect lines in 4.5 h. Of the 424 unjoined Dec 9 alert lines, **347 mints are absent
+  from `launch_trajectories.jsonl` entirely** (firehose coverage gap during the unstable run)
+  and **77 have trajectory rows but no outcome row** (resolution lag).
+- **Scanner→tracker handoff ruled out**: `launch_tracker.py` never reads `pumpfun_seen.json`;
+  it subscribes to the PumpPortal `subscribeNewToken` firehose itself. The seen-set is the
+  scanner's own dedupe store.
+- **Seen-cap ruled out as a cause**: `SEEN_CAP = 5000` exists and the file is at exactly 5,000
+  entries, all mint-shaped — but it feeds nothing downstream. The 120 unjoined alert mints found
+  in the seen-set only confirm the scanner saw them.
+- **Dec 10 unjoined alerts are benign**: all 37 are 1-30 min old at probe time and 37/37 are
+  already in trajectories — ordinary outcome-resolution lag, not a gap.
+- Consequence: F65's "prospective feed saw launch-era mints the retrospective stack lacks" stands,
+  now with a named cause. The sniffer's independent RPC-level subscription is why its alerts
+  exist where the firehose-based stack went dark — a coverage argument for keeping both daemons
+  running. The Dec 9 outcome thinness (604 vs 1,581/1,848) is ~11 active hours at partial rate,
+  fully accounted for.
