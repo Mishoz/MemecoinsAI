@@ -93,8 +93,14 @@ reproduce it from raw data first.
 
 The fresh unbiased window CONFIRMS the biased live-data conclusion: there is no
 clean launch-time discriminator (features, risk scores, or social presence).
-Remaining offensive candidates, in priority order: (1) execution/exit-side edges
-from the trade ledger at sub-1-hour horizons; (2) ~~the tweet-CONTENT join now
+Remaining offensive candidates, in priority order: (1) ~~execution/exit-side
+edges from the trade ledger at sub-1-hour horizons~~ — ANSWERED 2026-12-10
+(T30/T30b, `sub1h_exit_edge.md`): the trade ledger is empty (6 dry-run rows),
+so the curve-state trajectory file was used instead (3,165 usable mints,
+~23s polling, 30-min cap); NEGATIVE under robust adjudication — no tradeable
+cell survives (F51), and the only robust survivors are survivorship-biased
+progress-exit cells that collapse when made tradeable (F52); (2) ~~the
+tweet-CONTENT join now
 that fxtwitter/syndication are verified (content quality, not presence)~~ —
 ANSWERED 2026-12-10 (T28b, `tweet_factory.md`): NEGATIVE at the content level —
 no fetched content feature passes a pre-registered flag rule at n=455/4
@@ -103,8 +109,11 @@ graduates; only adequate-n observation is capital inflow (graduation flat);
 (`post_complete_buy_event`)~~ — BLOCKED 2026-12-10: the HF dataset is now
 `gated: manual` (every file URL returns 401 "You must have access to it and be
 authenticated"; [54]); credential-gated sources are excluded per repo policy —
-recon artifact `Datasets/t28_streppy_recon.py`. Candidate (1) is the only
-remaining offensive route.
+recon artifact `Datasets/t28_streppy_recon.py`. ~~Candidate (1) is the only
+remaining offensive route~~ — ALL OFFENSIVE ROUTES NOW CLOSED (T30/T30b,
+2026-12-10): see `sub1h_exit_edge.md` F51-F53. Remaining program value is
+identification-only signals plus the capture-infrastructure fixes F53 calls
+out (tracker field audit, trade-level fills, launch-moment capture).
 
 ## Sources
 
