@@ -230,6 +230,21 @@ def test_traj_eviction_row_marked(tmp_path):
     assert evict_row["n_samples"] == 1
 
 
+def test_traj_logger_empty_hist_evict_skipped(tmp_path):
+    # Live 2026-12-10: evicting a curve that was subscribed but never sampled
+    # raised "deque index out of range" inside TrajLogger.log (empty hist,
+    # st["hist"][-1]). The guard must skip the row and count it, never raise.
+    log_path = tmp_path / "pump_trajectories.jsonl"
+    tl = pump_sniffer.TrajLogger(path=log_path, flush_rows=1000)
+    w = PumpWatcher(2.0, 20.0, 60.0, max_subs=1)
+    w.on_traj = tl.log
+    w.add("BC1", MINT_A, "AAA", "C1")  # never sampled -> empty hist
+    w.add("BC2", MINT_A + "2", "BBB", "C2")  # evicts BC1 through the hook
+    assert tl.rows == 0
+    assert tl.skipped == 1
+    assert not log_path.exists() or log_path.read_text() == ""
+
+
 def test_traj_hook_fail_open(tmp_path):
     # a logging failure must never break pump/graduation detection
     class Boom:

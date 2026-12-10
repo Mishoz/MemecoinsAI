@@ -281,10 +281,19 @@ class TrajLogger:
         self._buf: list[str] = []
         self._last_flush = time.monotonic()
         self.rows = 0
+        # Rows skipped because the curve was never sampled (empty hist) —
+        # e.g. an LRU eviction of a subscribed-but-undecoded account.
+        self.skipped = 0
 
     def log(self, st: dict, bonding_curve: str, extra: dict | None = None) -> None:
         """Callback shape matching PumpWatcher.on_traj. ``extra`` marks evict rows."""
         try:
+            if not st["hist"]:
+                # Never-sampled curve: there is no trajectory to persist.
+                # Live 2026-12-10: evicting such a curve raised "deque index
+                # out of range" on st["hist"][-1]; skip and count instead.
+                self.skipped += 1
+                return
             ts, real_sol, v_sol, complete = st["hist"][-1]
             row = {
                 "ts": ts,
