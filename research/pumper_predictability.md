@@ -15,7 +15,8 @@ buy-side edge. This note is the T12 follow-up to F37 (`research/postgraduation_l
 - Outcome: `max_ret` (first post-graduation snapshot → peak price) > 100% = "pumper".
   1,681 / 5,689 graduates = **29.5% base pumper rate**.
 - Features: `tokens.parquet` launch-time columns (all pre-graduation, no lookahead).
-- Scripts: `Datasets/t12_predict_pumpers.py`, `t12b_killtest.py`, `t12c_sltP.py` (all exit 0).
+- Scripts: `Datasets/t12_predict_pumpers.py`, `t12b_killtest.py`, `t12c_sltP.py`,
+  `t20_devbuy_corrected.py`, `t26_devbuy_pnl_corrected.py` (all exit 0).
 
 ## Results
 
@@ -43,7 +44,7 @@ mean (drop top/bottom 2%) is **−63.%**; the median is −92.6%. The **pumper-r
 robust across thresholds (38–42% for every dev_buy band from 3–20%); the **mean-return**
 signal is not. Do not quote the +39% mean.
 
-### T12b / T12c — profitability is marginal and execution-dependent
+### T12b / T12c — profitability is marginal and execution-dependent (superseded on P&L by T26 below)
 
 - **+100% target / 48h hold:** signal-cohort mean −9.3% vs control −32.5% (better, still negative).
 - **SL −50% / TP +100% / 48h (gross):** signal-cohort mean **+8.0%** vs control −9.6%;
@@ -81,20 +82,75 @@ supply-bug inflation does **not** explain the pumper-rate lift; the MARGINAL
 verdict stands as written. (T20's lifts are quoted against the all-row base;
 the table above's 1.33× is against the non-signal cohort — 32.2/24.3 reconciles.)
 
+### T26 — P&L on corrected columns: the +8% headline dies OOS (2026-12-10)
+
+T12c's +8.0%/−9.6% gross SL/TP numbers used the **uncorrected** `dev_buy_pct`;
+T20 re-ran the rate tables on corrected columns but never the P&L. T26 prices the
+signal as net P&L on corrected columns with the in-time OOS split
+(`Datasets/t26_devbuy_pnl_corrected.py`, exit 0). Pipeline validated: the
+uncapped-ideal variant reproduces T12c exactly (+8.0% signal-orig / −9.6% outside,
+corrected +7.9%; bucket membership orig 620 / corr 591 / both 551). Split
+`detected_at < 2026-07-09 12:56+03` reproduces T20's OOS cohort (n=1,707) exactly.
+All 5,689 graduates have ≥2 clean snapshots (median 256), so snapshot hygiene
+drops nothing here.
+
+Two exit models: **IDEAL** = T12c convention (TP +100% / SL −50% hardcoded,
+48h-capped); **MIXED** = TP +100% limit fill, SL at the *measured* first-crossing
+snapshot price (stops gap — you sell into the dump). Net = −4pp round-trip fee.
+
+| window | cohort | n | TP-first | SL-first | IDEAL mean | MIXED mean | MIXED net |
+|---|---|---|---|---|---|---|---|
+| train | ALL | 3,982 | 28.2% | 65.6% | −4.5% | −23.9% | −27.9% |
+| train | signal corr 5–15% | 421 | 40.4% | 55.8% | **+12.9%** | +2.6% | −1.4% |
+| train | outside corr | 3,561 | 26.7% | 66.8% | −6.6% | −27.0% | −31.0% |
+| OOS | ALL | 1,707 | 22.3% | 70.9% | −13.3% | −32.8% | −36.8% |
+| OOS | signal corr 5–15% | 170 | 28.8% | 67.1% | **−4.4%** | −16.7% | −20.7% |
+| OOS | signal orig 5–15% | 171 | 27.5% | 68.4% | −6.4% | −19.1% | −23.1% |
+| OOS | outside corr | 1,537 | 21.6% | 71.3% | −14.3% | −34.6% | −38.6% |
+
+Two independent kills:
+
+1. **The +8% was train-dominated.** OOS, the IDEAL mean flips negative for the
+   signal (−4.4% corr / −6.4% orig) even before fees — T12c never split its P&L;
+   its +8.0% full-sample figure is the train period (+12.9%/+13.5%) carrying it.
+2. **Measured stops are far below −50%.** SL-first mints realize a median
+   **−83.9%** (mean −78.9%, n=3,823); the signal cohort's stops are milder
+   (median −60.7% train / −62.3% OOS vs −80.8% outside) but sit at-or-past the
+   slippage breakeven this note already computed (−60% → ~+0.7%, −65% → negative).
+   Under MIXED fills the OOS signal is −16.7% gross / −20.7% net.
+
+Breakeven sensitivity: the OOS signal cohort reaches gross zero only if TP fills
+average ≥ ~+158% (net zero ≥ ~+172%) at 28.8% TP-first. The measured TP snapshot
+median is +152.5% (mean +14,512% — outlier garbage from coarse sampling catching
+post-pump prices), and a limit order realistically fills near the level, not at
+the post-gap snapshot — so breakeven is not credibly reachable.
+
+What survives is only the **rate**: OOS netPos 31.2% vs 23.2% ALL, and milder
+signal-cohort SL gaps — consistent with T20's 33.5%-vs-25.6% pumper-rate lift.
+The identification edge is real; the TP/SL monetization of it is not.
+
 ## Verdict
 
 `dev_buy_pct` 5–15% is a **real but weak-to-moderate pumper-identification signal** that
-partially survives out-of-sample validation (1.51× train → 1.33× test). It is **not a confirmed
-offensive edge**: profitability is marginal and execution-dependent (gross SL/TP +8%, likely
-breakeven-to-negative after realistic slippage on −92.6% median dumpers), and the headline mean
-return is a single-outlier artifact. This is the first signal in the search to partially survive
-OOS validation — a modest step from the run of identification-only negatives — but not tradeable
-as-is.
+partially survives out-of-sample validation (1.51× train → 1.33× test on the pumper rate).
+**Monetization is dead (T26):** the gross SL/TP +8% headline was a train-period artifact —
+OOS the ideal-fill mean flips to −4.4%, and measured stop fills (signal cohort median −62%,
+all-mint median −84%) put the OOS signal at ≈ −21% net under realistic exits. This is **not a
+confirmed offensive edge and not tradeable as-is**: the identification edge (rate lift, netPos
+31.2% vs 23.2%) survives OOS, but no tested TP/SL exit monetizes it. It remains the first
+signal in the search to partially survive OOS validation — a modest step from the run of
+identification-only negatives — now with an explicit P&L kill recorded alongside.
 
 ## Caveats
 
 - Threshold (5–15%) chosen in-sample; OOS decay is consistent with some data snooping.
-- SL/TP figures are gross of slippage; realised stops on gapped dumpers are worse than −50%.
+- SL/TP figures are gross of slippage; realised stops on gapped dumpers are worse than −50%
+  (T26 measured them: median −84% all-mint, −62% signal cohort).
+- T26's measured fills are snapshot-based: coarse sampling over fast moves inflates the TP
+  fill median (+152.5%) above what a limit order realistically captures, while SL fills are
+  best-effort estimates of realised dump prices. Neither direction rescues the OOS mean
+  (breakeven needs TP fills ≥ ~+158% average).
+- Entry is the first post-graduation snapshot price; no depth/slippage model on entry either.
 - Corpus window 2026-06/07, outside the ≤1-month freshness rule.
 - Signal cohort n=620 (171 in test) — modest sample.
 - A dev_buy=15 boundary value is double-counted across the 5–15 and outside buckets (5 tokens);
