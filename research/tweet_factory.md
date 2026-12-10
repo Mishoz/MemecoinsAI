@@ -80,6 +80,13 @@ not predict graduation (organic grad 0.5% vs no-tweet 0.8%).
 
 ## T28b — content join (2026-12-10): the pre-registered follow-up, answered at content level
 
+**Renumbered 2026-12-10 (T24 follow-up):** the T28b findings were first drafted
+as F18–F20, colliding with `creator_reputation.md`'s F18–F20 (committed earlier;
+cross-referenced from `early_window_microstructure.md`, `ticker_reuse.md`,
+`creator_history.py`, and `pump_sniffer.py`, which keep those numbers). They now
+carry F46–F48, continuing the repo-wide series after F45. The F14–F17 series
+elsewhere in this note predates the repo-wide numbering and is unchanged.
+
 `tweet_fetch.py` completed: 2,164 tweet ids from the metadata URLs — 1,628
 fetched, 529 deleted/404, 7 transient errors. Joined against
 `launch_outcomes.jsonl` (4,697 mints, launches 2026-12-06 12:07 → 2026-12-09
@@ -88,7 +95,7 @@ fetched, 529 deleted/404, 7 transient errors. Joined against
 Pre-registered flag rule: a cohort counts only if n≥30 AND a >2× or <0.5× lift
 on grad/strong/dead vs the joined baseline; everything else is directional.
 
-### Finding F18 — tweet presence: graduation flat, SOL inflow ~11–16× (adequate n, observational)
+### Finding F46 — tweet presence: graduation flat, SOL inflow ~11–16× (adequate n, observational)
 
 | cohort | n | graduated | dead | strong_buying | med max_sol_raised |
 |---|---|---|---|---|---|
@@ -107,7 +114,7 @@ Consistent with F15/F17 (presence ≠ graduation) and F11 in
 offensive edge; observational — professionalized launches likely attract both
 the link and the capital (no causal claim, no tradeability claim).
 
-### Finding F19 — factory/recycled replication at content level; big-account and stale-link markers (all directional)
+### Finding F47 — factory/recycled replication at content level; big-account and stale-link markers (all directional)
 
 - Tweet on exactly 3 mints: 90.6% dead, strong 1.9%, medMSR 0.001 SOL (n=53)
   — replicates F17's factory-dead pattern at tweet-id granularity (F17 used
@@ -122,7 +129,7 @@ the link and the capital (no causal claim, no tradeability claim).
   launch tweets); links >6 h old: 33 pairs, dead 78.8%, strong 0% — stale or
   recycled links mark dead mints (directional; consistent with F16/F17).
 
-### Finding F20 — deletion is not a marker; engagement bimodal; text features directional only
+### Finding F48 — deletion is not a marker; engagement bimodal; text features directional only
 
 - Deleted/404 tweets (145 pairs) vs fetched (310): grad 0.7% vs 1.0%, dead
   62.8% vs 61.9%, medMSR 0.115 vs 0.230 — no discrimination; the "rug-deletion"
@@ -139,16 +146,16 @@ the link and the capital (no causal claim, no tradeability claim).
 follow-up closes NEGATIVE at the content level: within tweet-attached launches,
 no fetched content feature (author size, engagement, text, deletion, age)
 separates winners from losers at n=455 / 4 graduates. The only adequate-n
-observation is F18 (capital inflow, not graduation). F17's factory URL-reuse
+observation is F46 (capital inflow, not graduation). F17's factory URL-reuse
 filter remains the only outcome-tested social artifact, and it is a negative
 filter. Offensive candidate #2 in `fresh_window_features.md` is answered:
 negative.
 
 ### Caveats (T28b)
 
-- 4 graduates in the joined subset: every cell except the F18 presence
+- 4 graduates in the joined subset: every cell except the F46 presence
   comparison (n=455 vs 4,242) is directional.
-- F18 is observational; no causal or tradeability claim (T26/T27 discipline:
+- F46 is observational; no causal or tradeability claim (T26/T27 discipline:
   identification ≠ profit).
 - Follower counts and engagement are as of fetch (2026-12-09), not launch time;
   "deleted" = fxtwitter 404 and may include platform-side takedowns of
@@ -175,5 +182,5 @@ tweets are NOT distinguishable by fetched content beyond URL reuse — templated
 text, author size, engagement, and deletion status all fail the flag rule — so
 the metadata-only URL-reuse detector remains the actionable artifact, and the
 content-level offensive candidate is closed negative. One adequate-n observation
-survives (F18): tweet-attached launches draw ~11× median SOL inflow without a
+survives (F46): tweet-attached launches draw ~11× median SOL inflow without a
 graduation lift — an attention/capital marker, not a trade signal.
