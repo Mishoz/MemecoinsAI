@@ -70,6 +70,8 @@ in F25); per-bucket rates track within ~0.1pp.
    with the weakest available proxy (final/initial market-cap multiple, ceiling stated in F43): the 100+
    cohort's mean multiple is **0.946 vs 0.983 for the baseline** despite the ~33× graduation lift — the
    signal cohort loses *more* on average. See `research/high_mcap_profitability.md` (commit `11896e5`).
+   T23 (2026-12-10) confirmed the inversion is not a frozen-carry-forward artifact: excluding the 53.02%
+   frozen rows, the unfrozen-only means are **0.9214 vs 0.9629** — the loss is slightly WORSE, not better.
    The lift is identification, definitively not profit.
 
 ### F40 — `description_length`: modest non-monotonic "Goldilocks" lift (clean launch attribute)
@@ -126,7 +128,8 @@ deciding information is not observable at the decision point.*
 This is the **eighteenth probe with no confirmed offensive buy-side edge**, and its follow-up F43 (T19)
 later confirmed the negative on the profit side directly. It does, however, add two durable lessons:
 (1) the most impressive-looking lift in the entire search (28×) is an attention/identification artifact —
-F43 measured the same cohort *losing* money on average (mean mcap multiple 0.946 vs 0.983 baseline)
+F43 measured the same cohort *losing* money on average (mean mcap multiple 0.946 vs 0.983 baseline;
+robust to frozen-exit exclusion per T23 — unfrozen-only 0.921 vs 0.963)
 despite the lift, "identification ≠ profit" in its purest form; (2) `description_length` 51–200 chars is
 a clean, true-launch-time "effort" proxy with a modest replicable lift, worth carrying as a weak
 tie-breaker in any future scoring model, though nowhere near an edge on its own. The shortlist and the
