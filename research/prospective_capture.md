@@ -294,3 +294,54 @@ the T47 powered final; read-only; no harness/family/rule changes.
   (~Dec 12; their triggers need established-first wallet-age forensics).
 - Verdict: **T47 GREEN-LIGHT at trigger**, with the two caveats above
   carried into the verdict wording. No code changed anywhere.
+
+## T47 addendum — ex-ante family FINAL verdict (2026-12-10 12:34 UTC):
+## POSITIVE, identification-only (F70)
+
+- **Trigger:** watcher `Datasets/t47_watch.sh` fired at poll 47,
+  **12:34:48 UTC**, n_res=503 ≥ 500; full output in
+  `Datasets/t47_watch_final.txt`. Store 586 mints / 6,038 outcome mints /
+  span 233 min (08:41:47→12:34:47 UTC). Coverage: 503 analyzed / 83
+  too-young <30min / **0 UNRESOLVED≥30min** / 0 no-rows / 0 no-real_sol;
+  partials (lifespan<60s) 143, single-row 30.
+- **Baseline (n=503):** grad 1.19% / strong 24.45% / dead 53.48%. The
+  strong baseline ≫ tracker population (~8-10%) is the F65 watchlist
+  selection bias — irrelevant to within-population contrasts (caveat 2).
+- **FAMILY VERDICT: POSITIVE — 8 flagged cells (7 distinct; A5_>=10
+  double-flagged).** Flags concentrate on early-60s capital/uptake:
+  low first_real_sol / low first-sol buckets / low peak-gain suppress
+  strong (0.4-10.7%) and/or elevate dead (69-92%); first-sol ≥10 SOL →
+  strong 90.4%, grad 4.3%, dead 2.1%. **Grad flagged nowhere** (A5_>=10
+  grad lift 3.57× but P=0.0265 misses α'=0.00119). A1 net-inflow and A2
+  pushes produced NO flags. The pre-registered effect-size gate (>2×/<0.5×)
+  demonstrably worked — it blocked statistically-significant-but-small
+  cells (A3_high strong 1.56×, A6_high strong 1.97×, both p<α'). Zero
+  post-hoc freedom was exercised.
+- **Caveat 1 (T50, carried):** grad/strong/dead cells measure outcome
+  incidence over ~80-85% of resolved mints; "other" (15.1% all-time /
+  19.9% fresh) stays in cell denominators.
+- **Sensitivity (pre-registered follow-up 1):** `t47_sensitivity.py`
+  imports the frozen harness verbatim and removes the top creator
+  (`F4cc7uTMRijziUYLEKVcPqFFvc5izNtF96w44WgZ2cZc`, 28 mints) before
+  baseline+cells (reduced n=498; baseline grad 1.20% / strong 25.30% /
+  dead 52.21%). **All 8 flags survive on the same 7 cells** — the family
+  is not a creator-concentration artifact.
+- **Profitability (pre-registered follow-up 2):** `t47_profit_check.py`
+  (entry = first tracker snapshot ≥ store t0+60s; gross mcap returns;
+  287 usable, 129 skipped mcap≤0-at-entry, 2 complete-at-entry, 2
+  no-snapshot). **Every cell deeply median-negative:** ALL +5min −37.9% /
+  +10min −61.3%; A5_>=10 −79.6% / −92.2%; A6_high −53.2% / −80.7%;
+  netPos 10-20% everywhere; positive means only from rare explosive
+  winners (lottery right tail). Buying after observing early capital =
+  buying the top. **Seventh independent confirmation that no offensive
+  buy-side edge exists** (after F24, F38/F51-F53, T30b survivorship
+  artifacts, F43).
+- **F70:** first-60s reserve dynamics discriminate launch outcomes within
+  the sniffer watchlist population — identification POSITIVE on 7 cells,
+  monetization decisively NEGATIVE. Post-FLAG pipeline complete:
+  sensitivity ✓ + profitability ✓ → family closed identification-only.
+- Single-window caveat stands: one 233-min capture window; a replication
+  run of the frozen harness on a later powered window remains available
+  (spawned as T52) but no offensive claim is pending on it.
+- **T51:** sniffer restarted 12:36 UTC on `96533e1` (empty-hist guard),
+  pid 1261697; store resumed writing immediately.
