@@ -85,5 +85,25 @@ routes closed) and the identification≠profit rule.
   retrospective stack lacks. It is a caveat on the completeness of `launch_outcomes.jsonl`, not an
   edge.
 - No tradeable edge from pump detection itself (selection bias).
-- The launch-era data question remains open prospectively: the fine-grained trajectory is
-  captured-then-discarded; persisting it is the follow-up if the event feed proves informative.
+- The launch-era data question is now closed prospectively by T40: the fine-grained trajectory is
+  no longer captured-then-discarded — it is persisted to `data/pump_trajectories.jsonl` (addendum
+  below).
+
+## T40 addendum — trajectory persistence (2026-12-10)
+
+The follow-up named above was implemented the same day (commit following `3e270be`):
+
+- `pump_sniffer.py` gains a `TrajLogger`: one append-only JSONL row per bonding-curve reserve push
+  (`ts`, `iso`, `mint`, `symbol`, `creator`, `bonding_curve`, `real_sol`, `v_sol`, `complete`,
+  `n_samples`), written to `data/pump_trajectories.jsonl` (gitignored, alongside the alert log).
+- LRU-evicted curves get a final `"ev": "evict"` row with `n_samples`, so a truncated trajectory is
+  distinguishable from a complete one; the hook is fail-open — logging can never break detection.
+- Buffered writes (flush at 200 rows or 5 s, plus a periodic flusher task) keep I/O off the WS hot
+  loop; `--no-traj-log` disables persistence. Read-only posture unchanged (`mode: read-only
+  research`, alerts still log-only by default).
+- Verified live: daemon restarted 2026-12-10 10:39 local; ~3 min in, 36 rows / 3 unique mints with
+  sub-second resolution and incrementing `n_samples` per mint; 346 tests pass (4 new for the
+  logger); alert flow unaffected.
+- This is the launch-era substrate F61 showed unreachable retrospectively for graduates. No
+  analytical claim yet — the file must accumulate before any feature work, and identification ≠
+  profit still applies to anything mined from it.

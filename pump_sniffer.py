@@ -64,6 +64,11 @@ from creator_history import CreatorHistory
 logger = logging.getLogger("pump_sniffer")
 
 ALERT_LOG = Path(__file__).resolve().parent / "data" / "pump_alerts.log"
+# Fine-grained launch-era trajectory store (T40): one JSON line per bonding-curve
+# reserve push, so the sub-poll launch era that F61 showed unreachable
+# retrospectively for graduates is retained instead of discarded with the
+# in-memory deque. Gitignored (data/), append-only, read-only research output.
+TRAJ_LOG = Path(__file__).resolve().parent / "data" / "pump_trajectories.jsonl"
 # Launch outcomes written by launch_tracker.py; source for creator reputation.
 OUTCOMES = Path(__file__).resolve().parent / "data" / "launch_outcomes.jsonl"
 # publicnode's WS endpoint mirrors its HTTPS RPC host.
@@ -106,6 +111,10 @@ class PumpWatcher:
         self.req_to_bc: dict[int, str] = {}     # request id -> bonding curve
         self.alerted: dict[str, float] = {}     # mint -> last pump alert ts
         self.graduated: set[str] = set()        # mints already reported graduated
+        # T40 trajectory persistence hook: set by main() to a TrajLogger.log.
+        # Fired on every reserve push and on LRU eviction; must never raise
+        # (detection must not depend on logging). Pure by default (None).
+        self.on_traj = None
 
     def add(self, bonding_curve: str, mint: str, symbol: str,
             creator: str = "") -> str | None:
@@ -118,8 +127,16 @@ class PumpWatcher:
             self.subs.move_to_end(bonding_curve)
             return None
         while len(self.subs) >= self.max_subs:
-            evicted, _ = self.subs.popitem(last=False)
-            self.sub_to_bc = {k: v for k, v in self.sub_to_bc.items() if v != evicted}
+            evicted_bc, evicted_st = self.subs.popitem(last=False)
+            evicted = evicted_bc
+            self.sub_to_bc = {k: v for k, v in self.sub_to_bc.items() if v != evicted_bc}
+            # T40: persist the trajectory of the curve we are dropping, so an
+            # evicted launch is not lost silently. Fail-open like all hooks.
+            if self.on_traj is not None:
+                try:
+                    self.on_traj(evicted_st, evicted_bc, {"ev": "evict"})
+                except Exception:  # noqa: BLE001 — logging must never break detection
+                    pass
             break
         self.subs[bonding_curve] = {
             "mint": mint, "symbol": symbol, "creator": creator,
@@ -144,6 +161,13 @@ class PumpWatcher:
         st = self.subs[bc]
         self.subs.move_to_end(bc)  # LRU by last activity
         st["hist"].append((ts, real_sol, v_sol, complete))
+        # T40: persist every reserve push (the fine-grained launch era).
+        # Fail-open: detection must never depend on logging.
+        if self.on_traj is not None:
+            try:
+                self.on_traj(st, bc, None)
+            except Exception:  # noqa: BLE001
+                pass
         # graduation: complete flips 0 -> 1
         if complete and not st["was_complete"] and st["mint"] not in self.graduated:
             st["was_complete"] = True
@@ -236,6 +260,67 @@ def emit_alert(ev: dict, alert: bool, creator_hist: "CreatorHistory | None" = No
             TelegramAlerter().send(line)
         except Exception as e:  # noqa: BLE001
             logger.warning("telegram alert failed: %s", e)
+
+
+class TrajLogger:
+    """Append-only JSONL writer for launch-era bonding-curve trajectories (T40).
+
+    One row per reserve push: ``{ts, iso, mint, symbol, creator, bonding_curve,
+    real_sol, v_sol, complete}`` (SOL units). Eviction rows carry
+    ``"ev": "evict"`` plus ``n_samples`` so analysts can tell a truncated
+    trajectory from a complete one. Buffered (flush every ``flush_rows`` rows or
+    ``flush_sec`` seconds) to keep the write path off the WS hot loop. Never
+    raises: trajectory logging must not break detection.
+    """
+
+    def __init__(self, path: Path = TRAJ_LOG, flush_rows: int = 200,
+                 flush_sec: float = 5.0):
+        self.path = path
+        self.flush_rows = flush_rows
+        self.flush_sec = flush_sec
+        self._buf: list[str] = []
+        self._last_flush = time.monotonic()
+        self.rows = 0
+
+    def log(self, st: dict, bonding_curve: str, extra: dict | None = None) -> None:
+        """Callback shape matching PumpWatcher.on_traj. ``extra`` marks evict rows."""
+        try:
+            ts, real_sol, v_sol, complete = st["hist"][-1]
+            row = {
+                "ts": ts,
+                "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)),
+                "mint": st["mint"], "symbol": st["symbol"],
+                "creator": st.get("creator", ""),
+                "bonding_curve": bonding_curve,
+                "real_sol": round(real_sol / 1e9, 6),
+                "v_sol": round(v_sol / 1e9, 6),
+                "complete": bool(complete),
+                "n_samples": len(st["hist"]),
+            }
+            if extra:
+                row.update(extra)
+            self._buf.append(json.dumps(row, separators=(",", ":")))
+            self.rows += 1
+            due = (len(self._buf) >= self.flush_rows
+                   or time.monotonic() - self._last_flush >= self.flush_sec)
+            if due:
+                self.flush()
+        except Exception as e:  # noqa: BLE001 — logging must never break detection
+            logger.warning("traj log row failed: %s", e)
+
+    def flush(self) -> None:
+        if not self._buf:
+            self._last_flush = time.monotonic()
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write("\n".join(self._buf) + "\n")
+        except OSError as e:  # noqa: PERF203
+            logger.warning("traj log write failed: %s", e)
+        finally:
+            self._buf.clear()
+            self._last_flush = time.monotonic()
 
 
 async def portal_task(watcher: PumpWatcher, queue: asyncio.Queue, rpc: SolanaRPC,
@@ -405,6 +490,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="run for N seconds then exit (0 = forever)")
     p.add_argument("--alert", action="store_true",
                    help="also push alerts to Telegram (default: log only / paused)")
+    p.add_argument("--no-traj-log", action="store_true",
+                   help="disable fine-grained launch-era trajectory persistence "
+                        "(default: append every reserve push to data/pump_trajectories.jsonl)")
     p.add_argument("--dry-run", action="store_true", help="print config and exit")
     p.add_argument("--verbose", action="store_true")
     return p
@@ -423,10 +511,16 @@ def main(argv: list[str] | None = None) -> int:
             "pump_window": args.pump_window, "cooldown": args.cooldown,
             "min_grad_sol": args.min_grad_sol,
             "duration": args.duration, "alert": args.alert,
+            "traj_log": (not args.no_traj_log), "traj_log_path": str(TRAJ_LOG),
             "alert_log": str(ALERT_LOG), "mode": "read-only research"}, indent=2))
         return 0
     watcher = PumpWatcher(args.pump_sol, args.pump_window, args.cooldown, args.max_subs,
                           args.min_grad_sol)
+    # T40: persist fine-grained launch-era trajectories (fail-open hook).
+    traj_log = None
+    if not args.no_traj_log:
+        traj_log = TrajLogger()
+        watcher.on_traj = traj_log.log
     rpc = SolanaRPC(args.rpc)
     queue: asyncio.Queue = asyncio.Queue(maxsize=500)
     stop = asyncio.Event()
@@ -448,12 +542,21 @@ def main(argv: list[str] | None = None) -> int:
             asyncio.create_task(subscriber_task(watcher, queue, args.ws_url, stop,
                                                 args.alert, creator_hist)),
         ]
+        if traj_log is not None:
+            async def traj_flusher():
+                # keep the tail of a quiet buffer on disk even without 200 pushes
+                while not stop.is_set():
+                    await asyncio.sleep(5.0)
+                    traj_log.flush()
+            tasks.append(asyncio.create_task(traj_flusher()))
         if args.duration > 0:
             await asyncio.sleep(args.duration)
             stop.set()
         else:
             await stop.wait()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if traj_log is not None:
+            traj_log.flush()
 
     try:
         asyncio.run(runner())

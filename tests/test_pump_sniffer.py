@@ -9,6 +9,7 @@ so the enrichment can never break the /proxy/_memes endpoint.
 from __future__ import annotations
 
 import base64
+import json
 import re
 import struct
 import time
@@ -183,3 +184,74 @@ def test_module_exposes_creator_wiring():
     assert "creator_hist" in sig.parameters
     sig2 = inspect.signature(pump_sniffer.subscriber_task)
     assert "creator_hist" in sig2.parameters
+
+
+# ---- T40 trajectory persistence ---------------------------------------------
+
+def test_traj_logger_writes_row_per_push(tmp_path):
+    log_path = tmp_path / "pump_trajectories.jsonl"
+    tl = pump_sniffer.TrajLogger(path=log_path, flush_rows=1000)
+    w = PumpWatcher(2.0, 20.0, 60.0, max_subs=10)
+    w.on_traj = tl.log
+    bc = "BC-" + MINT_A
+    w.add(bc, MINT_A, "TOKA", "CREATOR1")
+    w.req_to_bc[1] = bc
+    w.note_sub(1, 100)
+    now = time.time()
+    w.on_update(100, 1 * LAMPORT, 30 * LAMPORT, False, now)
+    w.on_update(100, 2 * LAMPORT, 31 * LAMPORT, False, now + 1)
+    tl.flush()
+    rows = [json.loads(x) for x in log_path.read_text().splitlines()]
+    assert len(rows) == 2
+    assert rows[0]["mint"] == MINT_A
+    assert rows[0]["real_sol"] == pytest.approx(1.0)
+    assert rows[1]["real_sol"] == pytest.approx(2.0)
+    assert rows[1]["n_samples"] == 2
+    assert rows[0]["complete"] is False
+    assert "ev" not in rows[0]
+
+
+def test_traj_eviction_row_marked(tmp_path):
+    log_path = tmp_path / "pump_trajectories.jsonl"
+    tl = pump_sniffer.TrajLogger(path=log_path, flush_rows=1000)
+    w = PumpWatcher(2.0, 20.0, 60.0, max_subs=1)
+    w.on_traj = tl.log
+    w.add("BC1", MINT_A, "AAA", "C1")
+    w.req_to_bc[1] = "BC1"
+    w.note_sub(1, 100)
+    w.on_update(100, 1 * LAMPORT, 30 * LAMPORT, False, time.time())
+    w.add("BC2", MINT_B, "BBB", "C2")  # evicts BC1
+    tl.flush()
+    rows = [json.loads(x) for x in log_path.read_text().splitlines()]
+    assert len(rows) == 2
+    push_row, evict_row = rows
+    assert evict_row["ev"] == "evict"
+    assert evict_row["mint"] == MINT_A
+    assert evict_row["n_samples"] == 1
+
+
+def test_traj_hook_fail_open(tmp_path):
+    # a logging failure must never break pump/graduation detection
+    class Boom:
+        def log(self, *a, **k):
+            raise RuntimeError("disk on fire")
+
+    w = PumpWatcher(2.0, 20.0, 60.0, max_subs=1)
+    w.on_traj = Boom().log
+    w.add("BC1", MINT_A, "TOKA", "C1")
+    w.req_to_bc[1] = "BC1"
+    w.note_sub(1, 100)
+    now = time.time()
+    w.on_update(100, 1 * LAMPORT, 30 * LAMPORT, False, now - 5)
+    ev = w.on_update(100, 4 * LAMPORT, 33 * LAMPORT, False, now)
+    assert ev is not None and ev["kind"] == "pump"
+    # eviction with a broken hook must still evict cleanly
+    w.add("BC2", MINT_B, "BBB", "C2")
+    assert "BC1" not in w.subs
+
+
+def test_no_traj_log_flag_disables_persistence():
+    args = pump_sniffer.build_parser().parse_args(["--no-traj-log"])
+    assert args.no_traj_log is True
+    args2 = pump_sniffer.build_parser().parse_args([])
+    assert args2.no_traj_log is False
