@@ -211,3 +211,39 @@ delta check between them (~09:09 UTC).
   population is near the full new-token population with minimal selection
   bias. Evict rows stay tagged (`ev: "evict"`) for any future cap pressure.
 - No code changed.
+
+## T46 addendum — ex-ante harness pre-registered + dry-run validated (2026-12-10)
+
+Harness: `Datasets/t46_exante.py` (+ `t46_out.txt`), dry run 2026-12-10
+09:20 UTC at 38 minutes of store life (101 mints; 19 resolved+analyzed).
+Pre-registered while n is small so the final run (trigger: n_res ≥ 500,
+~Dec 11-12, shared with T31-4/T33-4) has zero post-hoc freedom.
+
+- **Cohort family fixed (14 cells × 3 outcomes = 42 tests):** A1
+  net_inflow_60 high/low (median split), A2 pushes_60 high/low, A3
+  peak_gain_60 high/low, A4 complete_60 yes/no, A5 first_sol_bucket
+  (<0.01 / [0.01,1) / [1,10) / ≥10 SOL), A6 first_real_sol high/low.
+  Labels T39-proven (grad=bool(graduated); strong*/dead* patterns).
+  Splits: high = >median, low = ≤median (median of analyzed mints at
+  runtime); degenerate all-equal cohorts are reported, never flagged.
+- **Flag rule:** n≥30 AND expected≥1 AND ((lift>2× AND P(X≥k)<α′) OR
+  (lift<0.5× AND P(X≤k)<α′)), α′=0.05/42=0.00119 Bonferroni, exact
+  binomial. Expected-count discipline (T36 lesson): a cell expecting <1
+  event is UNDERPOWERED and can never flag.
+- **Dry-run validation (NO VERDICTS, n=19 < 500):** coverage accounting
+  correct — 82 too-young (<30 min), 0 unresolved ≥30 min (no coverage
+  alarm), 0 no-rows, 0 no-real_sol; expected-count discipline active on
+  every EXP<1 cell; flag rule correctly suppressed all cells. Closest
+  directional notes (underpowered, fail the 2× effect rule at lift
+  1.46×): A2_pushes_60_low dead 11/11=100% (raw P(≥k)=0.0154) and
+  A6_first_real_sol_low dead 10/10 (raw P=0.0225) — low early activity
+  → dead, consistent in direction with the early-window literature
+  (F21/F24) but nowhere near flag threshold.
+- **Data-quality observation:** partial mints (lifespan <60s; 9/19 in
+  the dry run) skew dead — excluding them moves dead 68.4% → 50.0%.
+  Short-lived mints are disproportionately dead, so the final run reports
+  baseline and cells both with and without partials.
+- **A3 note:** the dry-run median split for peak_gain_60 landed at
+  0.0000 (over half of mints had zero peak gain within 60s). The split
+  rule stays fixed; no amendment without documented pre-run rationale.
+- No code changed; harness read-only w.r.t. market data.
