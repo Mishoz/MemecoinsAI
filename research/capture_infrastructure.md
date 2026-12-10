@@ -343,3 +343,42 @@ slots, max single-slot share, failed txs). Scripts: `Datasets/t35_feasibility.py
   losing mints unless it is captured live.
 - Identification-not-profit discipline unchanged; nothing here is a trade
   signal.
+
+### F66 — T42 audit: `pattern_watch.py` is the CEX-side watcher, disjoint from the Solana launch stack; it died in the Dec 9 ~22:00 host-wide event, not on its own; relaunched (2026-12-10)
+
+The fifth daemon had never been audited. Audit findings (read-only, local
+files + source):
+
+- **What it captures:** Binance 15m OHLCV for the 14-symbol CEX memecoin
+  allowlist (PEPE/DOGE/SHIB/WIF/BONK/FLOKI/MEME/TURBO/BOME/NEIRO/PNUT/DOGS/
+  ACT/TRUMP). Per cycle: one snapshot row per symbol (`data/
+  pattern_snapshots.jsonl`: price, mom%, vol-z, range-pos, streak, pump/dump/
+  vol_spike/new_high/new_low flags); resolved patterns append MFE/MAE/
+  realized% + close reason to `data/pattern_outcomes.jsonl`; open records in
+  `data/pattern_watch_state.json`. Pure analytic functions, no orders, no
+  Telegram unless `--alert`.
+- **Overlap: none.** It is the only daemon covering listed CEX memecoins;
+  `launch_tracker`/`pump_sniffer` cover Solana bonding-curve launches.
+  Disjoint asset domains — complementary, not redundant.
+- **Why it was stopped:** host-wide event, not a daemon failure. Last snapshot
+  2026-12-09 21:45 local; the old tracker run ended 22:00:40 and the old
+  sniffer run ~22:00 the same night — all three within ~15 min. (Same
+  signature as the T41 Dec 9 gap: data written Dec 7 14:00 → Dec 9 while
+  `pattern_watch.log` stopped at Dec 7 14:00, i.e. a run whose stdout went
+  elsewhere.)
+- **Accumulated evidence base:** 13,174 snapshots + 584 resolved patterns over
+  Dec 5 21:15 → Dec 9 19:45 UTC (2026). ~4 days of MFE/MAE outcome data on
+  14 listed tokens — only useful if accumulation continues.
+- **Tests:** 17 pure-function tests (`tests/test_pattern_watch.py`: analyze
+  flags, track_patterns open/resolve/timeout/excursion/symbol-isolation,
+  config defaults) — part of the 346-pass suite.
+- **Action:** relaunched ad hoc 2026-12-10 ~10:54 local, no `--alert`
+  (Telegram paused), stdout appended to `data/pattern_watch.log`; health
+  verified first cycle: 14/14 snapshotted, 2 open patterns tracked. State
+  file was empty at relaunch (clean start, no stale records).
+- **Standing-daemon count is now five, all running:** `launch_tracker.py`,
+  `pumpfun_scanner.py --loop`, `social_capture.py`, `pump_sniffer.py`
+  (with T40 trajectory persistence), `pattern_watch.py`. No systemd/cron per
+  repo rule — ad hoc relaunch only; a host event like Dec 9 takes all five
+  down simultaneously, so uptime checks after any host restart are part of
+  the capture-completeness discipline (T41).
