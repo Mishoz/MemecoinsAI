@@ -253,6 +253,49 @@ table; it survives multiplicity correction across all ~22 comparisons run
 here, but it needs replication on the accumulating fresh window before it
 graduates from "identification marker" to "robust marker."
 
+### Finding F59 — (T33) saturation is volume-dependent; non-saturated 10+ launchers are the sharpest negative cohort (0/775 graduates)
+
+Decomposing the saturated bucket by in-window launch volume, against
+non-saturated wallets at the same volume (re-runnable harness
+`Datasets/t33_replicate_f58.py`; run 2026-12-10 05:59 UTC; joined 4,790;
+baseline grad 0.856% / dead 78.75% / strong 6.91%):
+
+| cell | mints | grad (lift, P≥k) | dead (P≥k) | strong (P) |
+|---|---|---|---|---|
+| SAT vol1 | 171 | **3.51% (4.10×, 0.0038)** | 68.4% | **15.2% (2.20×, 0.0001)** |
+| SAT vol2-9 | 586 | 0.85% (1.00×) | 72.4% | 10.9% |
+| SAT vol10+ | 896 | 0.67% (0.78×) | 80.2% (0.15) | 4.6% (0.0023 low) |
+| non-sat vol1 | 1,430 | 1.40% (1.63×, 0.025) | 68.7% | 11.4% |
+| non-sat vol2-9 | 932 | 0.43% (0.50×) | **85.6% (5.2e-8)** | **4.0% (9.6e-5 low)** |
+| non-sat vol10+ | 775 | **0.00% (0/775, P=0.0013)** | **94.5% (1.5e-34)** | **0.0% (0/775, P=7.9e-25)** |
+
+Three readings:
+
+1. The saturated bucket's healthy 1.03% graduation rate is ENTIRELY driven by
+   its first-launch wallets (SAT vol1: 3.51%, 4.10×; strong 15.2%, 2.20×) —
+   the F58 population. Saturated mid/high-volume wallets fall back to baseline
+   or below (0.85%, 0.67%). "Saturated" is not a uniform quality marker; it
+   is a volume-dependent adjustment.
+2. Non-saturated 10+ launchers (34 creators; median 16 mints each, max 89;
+   lifetime signatures median 519 — just under the 1,000 saturation cut;
+   median 26 sigs/mint, real but limited trading) are the sharpest negative
+   cohort the program has found: 0/775 graduates, 0/775 strong_buying, 94.5%
+   dead. Both zero cells pass the pre-registered rule (n≥30, <0.5×); the
+   dead/strong p-values (≤1e-24) survive any correction and the zero-grad cell
+   (p=0.0013) is borderline in the combined T32+T33 family (α'≈0.0013).
+   Sharper than the pooled 10+ bucket (F50: 0.36%) because it isolates
+   wallets whose total activity stayed under the saturation threshold.
+3. The volume gradient is monotonic within both saturation states (non-sat
+   1.40% → 0.43% → 0.00%; sat 3.51% → 0.85% → 0.67%): in-window launch volume
+   is the dominant axis, and wallet saturation only adds at the low-volume end
+   (vol1: 3.51% vs 1.40%).
+
+Honest status: the SAT vol1 grad lift (p=0.0038) does NOT survive Bonferroni
+in the combined family — directional; its strong lift (p=0.0001) does. The F58
+headline cell (p=5.7e-4) already captures the sat-vol1 signal and survives
+everything; F59 localizes it. The non-sat 10+ zero cells are identification
+markers pending fresh-window replication.
+
 T32 caveats:
 
 - Identification only. Monetization is closed (T30/T30b, F51-F52): no
@@ -272,6 +315,9 @@ T32 caveats:
 - Single ~4-day window (recency gate satisfied); the young-bucket graduation
   flag is directional (Bonferroni-fragile); the headline cell awaits
   fresh-window replication (T31-4 trigger ~2026-12-12).
+- F59 cells are a post-hoc decomposition of the T32 buckets (exploratory);
+  the SAT vol1 cell overlaps the F58 saturated component. Multiplicity family
+  for the note is T32+T33 combined (~40 comparisons, α'≈0.0013).
 
 ## What this changes (T29)
 
@@ -297,6 +343,11 @@ T32 caveats:
 - Offensive routes remain closed (T30/T30b). F58 is the strongest ex-ante
   creator marker found so far (3.35-4.01×, multiplicity-robust), but it is an
   identification label, not a trade — and it awaits fresh-window replication.
+- F59 (T33) localizes F58: the marker is LOW-VOLUME established wallets
+  (first-launch × saturated: 3.51%, 4.10×). It also isolates non-saturated
+  10+ launchers as the sharpest negative cohort (0/775 graduates, 0/775
+  strong_buying, 94.5% dead) — a cleaner factory detector than the pooled
+  volume bucket (F50).
 
 ## Sources
 
