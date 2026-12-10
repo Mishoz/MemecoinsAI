@@ -166,6 +166,113 @@ T29 caveats:
 - Association, not causation: high-volume wallets may BE the factory segment.
 - Graduation is rare (0.85%); only the FLAG row has adequate n.
 
+## T32 — creator wallet-age forensics via free RPC (2026-12-10)
+
+Data: the same outcome file, grown to 4,854 rows / 2,116 unique creators at
+analysis time (launches 2026-12-06 12:07 → 2026-12-10 05:45 UTC), joined
+against each creator's on-chain signature history fetched with free public RPC
+(`getSignaturesForAddress`, publicnode + mainnet-beta, no API key). Probes:
+`~/Documents/AI WORK/Datasets/t32_creator_forensics.py` (pass 1),
+`t32_refetch.py` (pass 2, cross-RPC merge) and `t32_final_analysis.py`
+(pinned snapshot; outputs `t32_out.txt`, `t32_creators_v2.jsonl`,
+`t32_out_v2.txt`). Wallet age at launch = mint created_at − oldest signature
+blockTime. 4,779 mints joined (98.5% of rows; the remainder post-date the
+wallet snapshot). INTERNAL dataset analysis + free RPC infrastructure — no
+external source is cited, so it does not go through the citations ledger.
+
+### Finding F56 — publicnode's signature index is systematically incomplete; cross-RPC merge is mandatory
+
+Pass 1 (publicnode only) returned EMPTY signature pages for 1,341 of 2,112
+creator wallets (63.5%) — wallets that demonstrably exist on-chain with
+balances and history (mainnet-beta spot checks returned signatures for every
+sampled empty-page wallet, including one whose account is closed but whose
+history persists). The gaps are not just missing pages: among wallets where
+both RPCs responded, mainnet-beta's oldest signature was OLDER than
+publicnode's in 75% of cases (258/342), by up to 309 hours — one wallet showed
+86 signatures on publicnode but 1,000 (page-saturated) on mainnet-beta. After
+the cross-RPC merge (oldest = min of both pages, n = max), 0 wallets remained
+empty.
+
+Consequence: pass 1's bucket assignments — and its flag-passing
+"fresh(1-24h) graduation 3.95×" cohort — were artifacts of the truncated
+index and are VOID; the dropped-cohort graduation bias (1.15% vs 0.59%
+joined) was the same defect. All T32 numbers below come from the merged v2
+dataset. Standing rule for future signature-history forensics: query ≥2 RPCs
+and merge; never trust a single publicnode empty page as evidence of an empty
+history.
+
+### Finding F57 — wallet age at launch stratifies outcomes; young (1-7d) is the worst bucket
+
+Baseline across the 4,779 joined mints: 0.858% graduation, 78.82% dead,
+6.88% strong_buying. Pre-registered flag rule: n≥30 AND lift >2×/<0.5×.
+Bonferroni across the ~22 comparisons run in this task: α'≈0.002.
+
+| bucket (wallet age at launch) | mints / creators | grad (P ≤k) | dead (P ≥k) | strong (P ≤k) | rule flags |
+|---|---|---|---|---|---|
+| burner (<1h) | 1,097 / 918 | 1.09% (0.845) | 70.7% (1.00) | 9.7% (1.00) | — |
+| fresh (1-24h) | 791 / 362 | 0.76% (0.482) | 85.1% (4.6e-6) | **3.4% (1.8e-5)** | strong 0.49× |
+| young (1-7d) | 617 / 232 | **0.16% (0.031)** | **90.4% (1.0e-14)** | **3.4% (1.4e-4)** | grad 0.19×, strong 0.49× |
+| aged (7-30d) | 233 / 133 | 0.43% (0.405) | 73.8% (0.97) | 10.3% (0.98) | grad 0.50× borderline |
+| veteran (>30d, non-saturated) | 392 / 182 | 1.02% (0.752) | 83.9% (0.0066) | 5.6% (0.19) | — |
+| saturated (≥1,000 sigs) | 1,649 / 368 | 1.03% (0.817) | 76.3% (0.99) | 7.8% (0.94) | — |
+
+The stratification is NON-monotonic: burners (wallet <1h old) have the LOWEST
+dead rate (70.7%) and a healthy 9.7% strong rate, while 1-7-day-old wallets
+are the worst bucket on every axis (graduation 0.16% = 0.19× baseline, 1
+graduate in 617; dead 90.4%; strong 3.4%). The young-bucket graduation flag
+passes the pre-registered rule but its p=0.031 does NOT survive Bonferroni —
+label it directional. The dead/strong skews (P ≤ 1.4e-4) do survive; the
+veteran dead-rate skew (P=0.0066) is nominally significant but not
+multiplicity-robust.
+
+F50 replication inside the merged dataset: creators with 10+ in-window
+launches graduate at 0.36% (6/1,664, 0.42× baseline, P(≤k)=0.0117) with 87.0%
+dead — the serial-creator negative signal holds a third time, on data repaired
+by the cross-RPC merge.
+
+### Finding F58 — first launch by an ESTABLISHED wallet graduates at ~3.4× (flag-passing, multiplicity-robust)
+
+Splitting the 1,603 first-launch-in-window mints by wallet age:
+
+| first-launch cell | mints | grads | grad rate (lift) | P(≥k) | dead |
+|---|---|---|---|---|---|
+| established wallet (>7d or ≥1,000 sigs) | 383 | 11 | **2.87% (3.35×)** | **5.7e-4** | 69.7% |
+| veteran/saturated only (>30d or saturated) | 291 | 10 | **3.44% (4.01×)** | **2.5e-4** | 69.8% |
+| young wallet (<7d) | 1,220 | 15 | 1.23% (1.43×) | 0.109 | 68.3% |
+
+The cell passes the pre-registered rule (n≥30, >2× lift) AND is statistically
+significant surviving Bonferroni; it is stable across sub-windows (Dec 6-8:
+9/331 = 2.72%; Dec 9+: 2/52 = 3.85%). The young-wallet first-launch cell shows
+no significant lift (p=0.109) — the split, not first-launch alone, carries the
+signal. Both components are ex-ante computable at launch time: wallet age from
+on-chain history, prior in-window launch count from the live feed (F18 logic).
+
+Honest status: the two-way cell is an EXPLORATORY refinement (the
+pre-registered tests were bucket-level), selected after seeing the bucket
+table; it survives multiplicity correction across all ~22 comparisons run
+here, but it needs replication on the accumulating fresh window before it
+graduates from "identification marker" to "robust marker."
+
+T32 caveats:
+
+- Identification only. Monetization is closed (T30/T30b, F51-F52): no
+  tradeability, entry, or profit claims attach to any T32 cohort.
+- "First launch in window" ≠ first launch ever: the window starts
+  2026-12-06; a wallet may have launched before it. Wallet age ≥7d partially
+  controls for this (an old wallet launching now is not a fresh deployer).
+- Saturated-wallet ages are lower bounds (≥1,000 signatures; pagination caps
+  at 1,000/page, so >1,000 is indistinguishable from =1,000). 368 of 2,116
+  wallets (17%) are saturated.
+- Wallet age uses oldest-signature blockTime (~1s granularity) vs mint
+  created_at from PumpPortal; small clock skew is possible (same caveat as
+  contact_delay_sec, F55).
+- Buckets overlap creators: a wallet's mints can span buckets as its age
+  crosses a boundary at launch time (2,195 bucket-creator slots vs 2,116
+  unique creators). The unit of analysis is the mint.
+- Single ~4-day window (recency gate satisfied); the young-bucket graduation
+  flag is directional (Bonferroni-fragile); the headline cell awaits
+  fresh-window replication (T31-4 trigger ~2026-12-12).
+
 ## What this changes (T29)
 
 - Action item #7 in `research_sources.md` is closed: the ansem_intel KOL join
@@ -174,6 +281,22 @@ T29 caveats:
   replicates it flag-passing) — the identification filter is robust.
 - Offensive candidate list unchanged: the execution/exit-side edge at sub-1h
   horizons (`launch_trajectories.jsonl`) remains the only untested route.
+  *(Annotated 2026-12-10: since tested by T30/T30b — NEGATIVE, F51-F52, see
+  `sub1h_exit_edge.md`.)*
+
+## What this changes (T32)
+
+- The creator dimension now carries three identification signals: prior-launch
+  volume (F18/F50, replicated 3×), serial-rug concentration (F19), and wallet
+  age × first launch (F57/F58). The wallet-age axis was previously untested
+  (the only prior touch was launch_window_dynamics.md's first-seen times).
+- Infrastructure rule recorded in F56: signature-history forensics must
+  cross-RPC-merge; a single publicnode empty page is not evidence of an empty
+  history. This invalidates pass 1 of this very task and is the first measured
+  defect of a "free RPC" route in the program.
+- Offensive routes remain closed (T30/T30b). F58 is the strongest ex-ante
+  creator marker found so far (3.35-4.01×, multiplicity-robust), but it is an
+  identification label, not a trade — and it awaits fresh-window replication.
 
 ## Sources
 
