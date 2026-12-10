@@ -16,7 +16,8 @@ buy-side edge. This note is the T12 follow-up to F37 (`research/postgraduation_l
   1,681 / 5,689 graduates = **29.5% base pumper rate**.
 - Features: `tokens.parquet` launch-time columns (all pre-graduation, no lookahead).
 - Scripts: `Datasets/t12_predict_pumpers.py`, `t12b_killtest.py`, `t12c_sltP.py`,
-  `t20_devbuy_corrected.py`, `t26_devbuy_pnl_corrected.py` (all exit 0).
+  `t20_devbuy_corrected.py`, `t26_devbuy_pnl_corrected.py`,
+  `t27_time_exit_monetization.py` (all exit 0).
 
 ## Results
 
@@ -129,27 +130,69 @@ What survives is only the **rate**: OOS netPos 31.2% vs 23.2% ALL, and milder
 signal-cohort SL gaps — consistent with T20's 33.5%-vs-25.6% pumper-rate lift.
 The identification edge is real; the TP/SL monetization of it is not.
 
+### T27 — stop-less exits die OOS too: F38 closed identification-only (2026-12-10)
+
+T26 killed the TP/SL exit family; T27 sweeps the other family — fixed-horizon
+holds with **no stops** (1/6/12/24/48h from entry, exit at the last snapshot in
+the window; `Datasets/t27_time_exit_monetization.py`, exit 0). Same frame as T26
+(entry = first post-graduation snapshot, 4pp fee, split reproduces train 3,982 /
+OOS 1,707). trim2 = T12's outlier rule (drop top/bottom 2%); raw means here are
+outlier-driven (train ALL 1h: raw +76.8% vs trim2 −3.0%).
+
+OOS cells (trim2 mean; netPos = share net of fees > 0):
+
+| H from entry | sig trim2 | ALL trim2 | sig netPos | ALL netPos |
+|---|---|---|---|---|
+| 1h | −27.4% | −46.7% | 25.9% | 14.5% |
+| 6h | −63.9% | −65.0% | 14.7% | 9.2% |
+| 12h | −69.2% | −68.9% | 12.9% | 8.1% |
+| 24h | −72.7% | −71.7% | 12.4% | 7.3% |
+| 48h | −78.7% | −78.4% | 8.2% | 5.6% |
+
+- **Every OOS cell is negative** on raw mean, trim2, and median (sig raw best
+  cell −8.6% at 1h, median −70.4%). ALL's raw +16.0% at 1h is entirely
+  outlier-driven (trim2 −46.7%) — re-confirms T12's "do not quote raw means".
+- The one in-sample bright spot — sig-corr 1h trim2 **+24.2%** (train) —
+  collapses to −27.4% OOS. The 1h horizon is also the one closest to the
+  in-sample-chosen threshold; data-snooping risk remains.
+- Snapshot coverage truncates the long end: early-exit (coverage ends before the
+  horizon) runs 39–53% at 24h and **100% at 48h** — the 48h row is "hold until
+  data death", not a true 48h hold (consistent with T26's capped≈uncapped).
+- What survives is again only the **rate**: sig netPos is 1.5–1.8× ALL at every
+  horizon (25.9/14.5 at 1h … 8.2/5.6 at 48h) — same direction as T20's pumper
+  rate lift, but it never converts into positive mean P&L anywhere.
+
+With T26 (TP/SL) and T27 (stop-less), **both exit families are negative OOS**:
+F38 is closed as an identification-only signal — no tested exit rule monetizes
+the dev_buy 5–15% lift in this corpus.
+
 ## Verdict
 
 `dev_buy_pct` 5–15% is a **real but weak-to-moderate pumper-identification signal** that
 partially survives out-of-sample validation (1.51× train → 1.33× test on the pumper rate).
-**Monetization is dead (T26):** the gross SL/TP +8% headline was a train-period artifact —
-OOS the ideal-fill mean flips to −4.4%, and measured stop fills (signal cohort median −62%,
-all-mint median −84%) put the OOS signal at ≈ −21% net under realistic exits. This is **not a
-confirmed offensive edge and not tradeable as-is**: the identification edge (rate lift, netPos
-31.2% vs 23.2%) survives OOS, but no tested TP/SL exit monetizes it. It remains the first
-signal in the search to partially survive OOS validation — a modest step from the run of
-identification-only negatives — now with an explicit P&L kill recorded alongside.
+**Monetization is dead under every exit tested:** T26 killed the TP/SL family (the gross
++8% headline was a train-period artifact — OOS ideal-fill mean −4.4%; measured stop fills
+median −62% signal / −84% all-mint put OOS at ≈ −21% net) and T27 killed the stop-less
+family (every OOS horizon negative on raw mean, trim2, and median; best cell −8.6% raw /
+−27.4% trim2 at 1h). This is **not a confirmed offensive edge and not tradeable as-is**:
+the identification edge (rate lift; netPos 1.5–1.8× ALL at every T27 horizon) survives OOS,
+but no exit rule monetizes it. F38 is closed as identification-only. It remains the first
+signal in the search to partially survive OOS validation on rates — a modest step from the
+run of identification-only negatives — now with explicit P&L kills recorded for both exit
+families.
 
 ## Caveats
 
-- Threshold (5–15%) chosen in-sample; OOS decay is consistent with some data snooping.
+- Threshold (5–15%) chosen in-sample; OOS decay is consistent with some data snooping
+  (T27's best OOS cell, 1h, is the horizon closest to the in-sample choice).
 - SL/TP figures are gross of slippage; realised stops on gapped dumpers are worse than −50%
   (T26 measured them: median −84% all-mint, −62% signal cohort).
 - T26's measured fills are snapshot-based: coarse sampling over fast moves inflates the TP
   fill median (+152.5%) above what a limit order realistically captures, while SL fills are
   best-effort estimates of realised dump prices. Neither direction rescues the OOS mean
   (breakeven needs TP fills ≥ ~+158% average).
+- T27's long horizons are truncated by snapshot coverage: 39–53% early-exit at 24h, 100% at
+  48h — the 48h cells are "hold until data death", conflating strategy with data truncation.
 - Entry is the first post-graduation snapshot price; no depth/slippage model on entry either.
 - Corpus window 2026-06/07, outside the ≤1-month freshness rule.
 - Signal cohort n=620 (171 in test) — modest sample.
