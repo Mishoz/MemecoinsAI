@@ -1,14 +1,16 @@
-# Capture-Infrastructure Audit + Fixes (T31) + Complete-Flag Anomaly Resolution (T34)
+# Capture-Infrastructure Audit + Fixes (T31) + Complete-Flag Anomaly Resolution (T34) + Launch-Microstructure Route Feasibility (T35)
 
 Provenance: internal only — `launch_tracker.py` source audit (592-line pre-fix
-version, git history ae11f77..ea9065f), on-chain probes via free public RPC
+version, git history ae11f77..ea1065f), on-chain probes via free public RPC
 (`api.mainnet-beta.solana.com`: getSignaturesForAddress, getMultipleAccounts,
 getTransaction, bonding-curve account decode), the `data/hot_launches.log`
 scanner cross-check, and the 2026-12-06..10 capture window
 (`data/launch_trajectories.jsonl` 383,994 rows / 5,148 mints at audit time;
 `data/launch_outcomes.jsonl` 4,697 mints). Fixes committed db4076b
-(2026-12-10), smoke-verified live; T34 probes run 2026-12-10. No external
-sources; internal numbers, no ledger citations.
+(2026-12-10), smoke-verified live; T34 probes run 2026-12-10. T35 (2026-12-10)
+mined 298 mints (48 graduates + 250 random non-graduates, F60 class excluded)
+via backward signature paging on mainnet-beta. No external sources; internal
+numbers, no ledger citations.
 
 ## Question
 
@@ -20,7 +22,12 @@ what exactly is broken, and can free RPC fix any of it? T34 asked the standing
 follow-up: are the 48 mints frozen at progress=1.00 (complete=true, zero
 reserves, flagged anomalous_complete) late-contacted graduates, DOA decode
 artifacts, or wrong/stale bondingCurveKey reads — and what filter rule does
-that imply for the fresh-window re-runs?
+that imply for the fresh-window re-runs? T35 asked the follow-up F60 left
+open: F60 concluded the on-chain signature route is "the only place" the
+pre-graduation shape of winners exists — is that route actually minable? Can
+the first ~60s of on-chain microstructure (signature counts, slot
+concentration, failures) be retrieved for graduates and non-graduates alike,
+and does it separate them?
 
 ## Findings
 
@@ -184,6 +191,60 @@ cross-check, on-chain via mainnet-beta) converge on one verdict.
   use contact_delay_sec to label instant graduates at first contact (large
   delay + complete=true on the first poll).
 
+### F61 — The on-chain launch-microstructure route is NOT minable for the graduate class: 0/48 grads' launch eras reachable vs 219/250 (88%) non-grads — mining cost is confounded with outcome (T35, 2026-12-10)
+
+T35 tested F60's "the on-chain route is the only place it exists" hope by
+mining launch-era signature history directly. Cohort: all 48 graduates + 250
+random non-graduates (F60 anomalous_complete class excluded), Dec 6–10 window,
+anchored on `created_at`; backward `until`-paging on mainnet-beta (free RPC),
+era window [created−30 s, +90 s], first-60 s features (sig count, distinct
+slots, max single-slot share, failed txs). Scripts: `Datasets/t35_feasibility.py`,
+`t35_paging.py`, `t35_micro.py`, `t35_analyze.py`.
+
+- **Reachability is the finding.** GRAD: 0/48 (0%) reached the launch era —
+  paging med 4 pages / 3,994 sigs, and the oldest blockTime recovered was
+  still med +0.445 h AFTER creation (the era is buried, not near). NON-GRAD:
+  219/250 (88%) reached — med 1 page / 83.5 sigs; the 31 truncated
+  non-grads are the busy tail (max 3,994 sigs). The positive class is exactly
+  the un-mineable class.
+- **Mechanism 1 — burial + time-explosion.** A grad's era sigs are buried
+  under post-launch activity, and backward paging advances in time at a
+  glacial pace in dense eras: 3PgL… (0.77 h old) paged 15 pages / 15,000 sigs
+  and the oldest blockTime moved only +0.7435 h → +0.7482 h (~17 s total).
+  Its era sits ~44 min further back → thousands of pages away. The feasibility
+  probe found all sampled fresh-window grads saturated at 1,000 sigs with the
+  oldest +0.2..0.8 h post-creation.
+- **Mechanism 2 — cursor stalls.** On some burst mints the `until` cursor
+  returns the same or even NEWER blockTime instead of older ones (3dvngys…
+  pages 2–3), and short pages (<1,000) are NOT end-of-history on this
+  endpoint — naive paging either loops or stops early. Both failure modes
+  were hit in the wild; the probe detects stalls (3 consecutive no-advance
+  pages) and short pages are treated as non-terminal.
+- **Time-dependence (the confound, measured).** The same mint 3PgL… was fully
+  pageable at 0.2 h old (11 pages to end-of-history, earlier probe) but
+  practically unminable at 0.77 h. Signature accumulation scales with
+  activity, activity with success → mining cost scales with outcome. There is
+  no stable retrospective window in which grads are both labelable and
+  minable.
+- **What the cheaply minable class shows (directional only).** Dead mints
+  (n=184 reached) are first-60 s sparse: P(first60_n ≤ 3) = 0.92 vs 0.63 for
+  reached non-dead (n=35); P(≤5) 0.93 vs 0.63. No feature passes the
+  pre-registered flag rule (n≥30 + >2×/<0.5×), and the sparsity is redundant
+  with the tracker's dead(no_buying) label. Reached strong_buying (n=10) has
+  med 17 first-60 s sigs / 10.5 slots vs dead 0/0 — directional, thin n.
+  High early activity alone does NOT discriminate: a hyper-busy NON-grad was
+  found with 1,000 sigs entirely inside its era window.
+- **Verdict: route infeasible for an ex-ante grad discriminator on free RPC.**
+  Not "microstructure doesn't discriminate" — free data cannot deliver the
+  graduate launch era after the fact. The grad-vs-non-grad microstructure
+  comparison is structurally impossible here (0 reached grads → empty cell).
+- **Feasible paths (NOT taken):** (a) PROSPECTIVE capture — a daemon logging
+  first-60 s sig metadata (or PumpPortal trade events) at launch, accumulating
+  a forward cohort with labels later; (b) paid RPC with reliable historical
+  indexing — excluded by the free/self-serve rule; (c) mine-then-wait: mints
+  are pageable for a short window right after launch, but that is exactly
+  when no outcome exists yet — it reduces to (a).
+
 ## Caveats
 
 - contact_delay_sec carries ±seconds noise (blockTime granularity + clock
@@ -210,6 +271,16 @@ cross-check, on-chain via mainnet-beta) converge on one verdict.
   standard-curve cluster, feed mcap values are quoted as reported. The Custom
   6040 failed launch txs (bot/MEV attempts) are not fully characterized (some
   txs pruned from public RPC).
+- T35: the stall-stop threshold (3 consecutive no-advance pages) is
+  conservative — grads needing more pages count as truncated. The verdict is
+  robust to the threshold anyway: the 3PgL… diagnostic shows ~1.1 s of
+  blockTime advance per 1,000 sigs in dense eras, so "more pages" means
+  thousands. The 250 non-grads are a random draw (seed 35), not stratified —
+  the reached-class mix (184 dead / 25 other / 10 strong_buying / 0
+  static_curve) reflects the natural window composition. Era anchor is
+  `created_at` (feed relay time); some sigs pre-date it (F60), so era windows
+  can be slightly misaligned per mint. Signature counts are index-level
+  (some txs pruned from public RPC — F54/F60).
 
 ## What this changes (T31)
 
@@ -250,3 +321,25 @@ cross-check, on-chain via mainnet-beta) converge on one verdict.
   (85.01 SOL full buyout / ~69 SOL partial, renounced authorities, shared
   across creators) is quantified for identification only; all offensive routes
   remain closed (T30/T30b, F51-F52).
+
+## What this changes (T35)
+
+- F60's "the on-chain route is the only place it exists" is now MEASURED, not
+  assumed: that route exists but is practically unminable for the graduate
+  class on free RPC. The pre-graduation shape of winners is unrecoverable
+  retrospectively — confirmed, not inferred.
+- The ex-ante grad-discrimination route map is now complete: feed-based
+  features closed (T28b/T30), creator wallet age = identification-only
+  (F58, awaits fresh-window replication), creator launch history replicated
+  negative (F18/F50/F59), on-chain launch microstructure INFEASIBLE (F61).
+  No retrospective free-data route to a graduate discriminator remains open.
+- If launch-era microstructure is ever wanted, it must be PROSPECTIVE: a
+  capture daemon logging first-60 s sig/trade metadata at launch time. The
+  current daemons do not do this — flagged as candidate infrastructure for a
+  future task, not started here.
+- Negative-result hygiene: the reachability asymmetry (0/48 vs 88%) is itself
+  a usable data-quality fact — any future feature set built from
+  free-RPC signature history will be systematically biased toward quiet/
+  losing mints unless it is captured live.
+- Identification-not-profit discipline unchanged; nothing here is a trade
+  signal.
