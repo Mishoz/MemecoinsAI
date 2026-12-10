@@ -384,3 +384,56 @@ buckets. The 9 mechanically-flagged stacked cells are first_sol replications,
 not interaction gains. Negative result recorded as a deliverable. Grad cells
 underpowered (baseline 1.7%, n=11) — verdict speaks to dead/strong only
 (pre-registered caveat).
+
+## T52 addendum — out-of-sample replication of the F70 family (2026-12-10)
+
+**Question:** do the 7 distinct T47-flagged cells (F70) re-flag on a fully
+independent post-trigger cohort? Pre-registered 2026-12-10 12:44 UTC before any
+post-trigger data existed (`Datasets/t52_replicate.py`); frozen `t46_exante.py`
+harness imported verbatim (cohort defs, splits, flag rule, α′=0.00119 unchanged).
+Trigger: TRIGGER_TS = 2026-12-10T12:34:47.715666Z (the instant T47 fired),
+MIN_RESOLVED=500. Watcher fired 16:17:24 UTC at n_res=503.
+
+**Cohort:** post-trigger mints only (first_ts ≥ TRIGGER_TS); 694 store mints, 503
+analyzed (resolved+features). Baseline (n=503): grad 1.79% / strong 23.66% / dead
+46.72% — a DIFFERENT cohort from T47 (grad 1.19% / strong 24.45% / dead 53.48%),
+so this is a genuine out-of-sample test, not a re-run of the same window.
+
+**Verdict — identification replicates cleanly: 7/7, zero lost.** Every distinct
+T47-flagged cell re-flagged (8 flags across 7 cells; A5_≥10 flags both strong and
+dead, mirroring T47):
+
+| cell (T47 flag) | T52 post-trigger | lift |
+|---|---|---|
+| A5_first_sol_≥10 [strong] | strong 94/119 = 79.0% | 3.34× |
+| A5_first_sol_≥10 [dead] | dead 14/119 = 11.8% | 0.25× |
+| A6_first_real_sol_low [strong] | strong 1/252 = 0.4% | 0.02× |
+| A6_first_real_sol_high [dead] | dead 32/251 = 12.7% | 0.27× |
+| A3_peak_gain_60_low [strong] | strong 21/252 = 8.3% | 0.35× |
+| A5_first_sol_<0.01 [strong] | strong 0/51 = 0.0% | 0.00× |
+| A5_first_sol_[0.01,1) [strong] | strong 1/173 = 0.6% | 0.02× |
+| A5_first_sol_[1,10) [dead] | dead 29/160 = 18.1% | 0.39× |
+
+(T47's in-window values for these cells are in the T47/F70 section above; the
+post-trigger lifts track them closely — e.g. A5_≥10 strong 3.70×→3.34×, A6_low
+strong 0.03×→0.02×, A3_low strong 0.44×→0.35×.)
+
+**New flag (secondary):** A2_pushes_60_low — strong 28/254 = 11.0% (0.47×,
+P(≤k)=0.0000). Within the frozen A2 axis (pushes); flagged out-of-sample but not
+in T47. The complementary A2_high (strong 36.5%, 1.54×, p<α′) stays blocked by the
+effect-size gate (1.54× < 2×), consistent with T47's treatment of A2.
+
+**Interpretation:** the F70 family's identification is robust across two
+independent time windows — not a single-window artifact. This upgrades F70 from
+"identified in one window" to "identified AND out-of-sample-replicated." It says
+nothing about profit: monetization remains decisively closed per F70 (T47 forward
+returns median −37.87% / −61.33%). Replication is about identification robustness
+only.
+
+**Caveats:** post-trigger cohort is smaller (503 analyzed vs T47's 586 store
+mints), and the 14:35–15:19 UTC capture outage removed ~133 mints before the
+trigger — unbiased for the verdict (cells still clear n≥30 and expected≥1) but the
+effective cohort is smaller. A2_pushes_60_low is one new flag within an existing
+axis; treated as a secondary observation, not a new pattern (no new F-number).
+
+Read-only. No orders.
