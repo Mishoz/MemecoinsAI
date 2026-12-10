@@ -345,3 +345,42 @@ the T47 powered final; read-only; no harness/family/rule changes.
   (spawned as T52) but no offensive claim is pending on it.
 - **T51:** sniffer restarted 12:36 UTC on `96533e1` (empty-hist guard),
   pid 1261697; store resumed writing immediately.
+
+## T53 addendum — stacking test: F18 (creator history) × F70 (first-60s) (2026-12-10)
+
+**Question:** do the two surviving ex-ante identification signals STACK — does
+crossing creator-history (F18/F50) with first-60s reserve dynamics (F70/T47)
+produce outcome cells stronger than either alone? Pre-registered 2026-12-10
+(`Datasets/t53_stacking.py`) before any run. Identification-only; monetization
+closed per F70.
+
+**Method:** 640 sniffer-store mints joined to resolved outcomes (T45 join). 2D
+cells: creator-history (FIRST = no strictly-earlier in-window launch vs SERIAL
+= ≥1 prior) × T47's A5 first_sol buckets (<0.01, [0.01,1), [1,10), ≥10) = 8
+cells × 3 outcomes = 24 tests, α' = 0.05/24 = 0.00208. Flag rule identical to
+T46/T47 (n≥30, expected≥1, lift >2×/<0.5×, exact two-sided binomial p < α').
+Two corrections made before the verdict, both documented in code: (1) the first
+p-value routine was mathematically broken (upper+lower tails ≥ 1 for every k,
+so it returned 1.0 for every cell and could never flag) — fixed to the standard
+two-sided 2×-smaller-tail; (2) the first creator-history bucket counted a
+creator's TOTAL in-window mints (look-ahead bias) — fixed to a leak-free
+prior-only count. Flag rule and α' unchanged throughout.
+
+**Mechanical result:** the pre-registered rule flags 9 cells — but every one is
+carried by the first_sol marginal, replicating T47's A5 signal (e.g. ≥10 strong
+FIRST 78.0% / SERIAL 88.3%; [0.01,1) strong FIRST 0% / SERIAL 0.5%). Within
+every first_sol bucket FIRST vs SERIAL is indistinguishable: post-hoc
+two-proportion interaction checks (8 comparisons, Bonferroni α'=0.00625) find
+no robust creator-history effect — the best cell is <0.01 dead (FIRST 70% vs
+SERIAL 96.1%, p=0.0060) but that is an underpowered n=10 cell; ≥10 dead
+(p=0.0117) fails correction. The marginal FIRST-vs-SERIAL gap is itself
+confounded: FIRST creators concentrate in high first_sol buckets ([1,10)+≥10:
+68% vs 35%) and high first_sol → low dead.
+
+**F71:** stacking NOT supported. F18 and F70 do not combine — F70 (first-60s
+reserve dynamics) subsumes F18 (creator history) in this population; creator
+history adds no reliable incremental identification signal within first_sol
+buckets. The 9 mechanically-flagged stacked cells are first_sol replications,
+not interaction gains. Negative result recorded as a deliverable. Grad cells
+underpowered (baseline 1.7%, n=11) — verdict speaks to dead/strong only
+(pre-registered caveat).
