@@ -358,3 +358,5 @@ GeckoTerminal) covering the last 24h in real time.
 [53] https://huggingface.co/datasets/Slinky21/Pumpfun_Memecoin_Corpus
 [54] https://huggingface.co/api/datasets/streppy/solana-pump-open
 [55] https://www.youtube.com/watch?v=BrUcHYAXo3U (@climber.Crypto, "how us teenagers make $50k/month by creating crypto memecoins" — dev-side playbook; content analysis only, see research/dev_side_playbook.md)
+[56] https://www.youtube.com/watch?v=uyer_2gFYzo (Tyrelle Anderson-Brown, "How I Use Grok ai to Trade Memecoins in 2026 (GrokBot Setup)", 2026-10-15 — agentic trading/smart-money/shill tooling setup; content analysis only, see research/dev_side_playbook.md UPDATE 2026-12-12)
+[57] https://www.youtube.com/watch?v=fKYKqqZU4tM (Drei Flips, "How do you actually find good coins? (Memecoin narratives)", 2026-08-21 — retail narrative taxonomy; content analysis only, see research/market_psychology.md §8)

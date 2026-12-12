@@ -167,6 +167,23 @@ data. Listed so nobody mistakes them for measured findings:
   the bot must never "tilt."
 - **Wash trading / fake volume.** Exchange-reported volume can be inflated; our
   volume conclusions (§6) assume reported volume is honest, which it may not be.
+- **Retail narrative/catalyst taxonomy (content analysis, NOT measured).** Drei
+  Flips, "How do you actually find good coins? (Memecoin narratives)"
+  (2026-08-21, [57]) organizes retail selection into 3 narrative types
+  (culture/viral coins — animals/art/news; celeb coins — Elon/Trump/influencer
+  posts; rare tech coins — dev-built CT-resonant tech) × 3 catalyst gates ("the
+  meme is good / the news is strong / the story is viral" — no catalyst, no
+  entry), plus a contrast-study drill (log 5 runners vs 5 zeros with type +
+  catalyst + why). This is the retail version of the narrative theme that is #1
+  in the Orangie corpus (361 mentions / 48 videos); the program's closed ID
+  families (F62 has_uri, F63 name/symbol, F64 social) already cover
+  content/brand-based selection — no measurable free endpoint, and his examples
+  are unverifiable (no tickers; "ran to 300k" ambiguous). One cross-link worth
+  keeping: his "tech coin" category now includes agentic-tooling coins — the AI
+  agent wave is spawning its own coin narrative (see dev_side_playbook.md
+  UPDATE 2026-12-12). The irony for the verdict: retail is being taught
+  narrative pattern-recognition while the program's 7+ confirmations say
+  buying launches is −EV regardless of narrative quality.
 
 ---
 
