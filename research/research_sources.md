@@ -390,3 +390,17 @@ GeckoTerminal) covering the last 24h in real time.
   The only richer source (event-level creator-fee/cashback) is gated and excluded. The
   −EV verdict stands, externally corroborated; no new monetizable angle is reachable
   under §8.
+
+**Axiom pro-trader "Edge" tab (2026-12-12, requested follow-up).**
+- **[59] Axiom "Most Profitable Wallets" leaderboard** (recovered via search extraction of
+  the public Dune mirror `dune.com/tobirama/wallet-list-dashboard`, Sep–Oct 2026; live
+  axiom.trade + Dune are Cloudflare-blocked to the automated browser). 21-wallet slice,
+  Net PnL $941–$7,752. Computed breakdown: **38% of wallets = 56% of profit are
+  allocation/insider dumps** (median buy cost basis $21 vs $1,915 sold, ~100% margin, often
+  1–2 trades); the one clear high-turnover "real trader" nets **8.1% margin** on $11.6k
+  volume / 101 trades; the rest are PnL-selected "balanced" winners (survivorship bias).
+  Axiom "Edge" = Profit Factor (gain÷loss; <0.9 paying for action, >1.25 has edge) + Win
+  Rate + PnL — but for zero-cost-basis insiders the metric is ≈∞ and measures *access*, not
+  tradable skill. **Copying a "high-edge" wallet is a trap** (you can't replicate a $0
+  basis). Reinforces the −EV verdict; no reproducible edge to copy. Full analysis:
+  `research/axiom_pro_traders.md`.
