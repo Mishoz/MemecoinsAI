@@ -131,6 +131,29 @@ def load_outcomes(path: Path) -> dict[str, bool]:
     return out
 
 
+def load_sol_raised(path: Path) -> dict[str, float]:
+    """mint -> max_sol_raised (for the flow-stratified descriptives)."""
+    out: dict[str, float] = {}
+    if not path.exists():
+        return out
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(r, dict):
+                continue
+            mint = r.get("mint")
+            sol = r.get("max_sol_raised")
+            if isinstance(mint, str) and isinstance(sol, (int, float)):
+                out[mint] = float(sol)
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # stats
 # --------------------------------------------------------------------------- #
@@ -157,7 +180,10 @@ def binom_one_sided(k: int, n: int, p0: float, greater: bool) -> float:
         return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
-def analyze(initial: dict[str, dict], outcomes: dict[str, bool]) -> dict:
+def analyze(initial: dict[str, dict], outcomes: dict[str, bool],
+            sol_raised: Optional[dict[str, float]] = None) -> dict:
+    if sol_raised is None:
+        sol_raised = {}
     joined: list[tuple[float, bool]] = []  # (dev_share, graduated)
     pending = 0
     missing_exposure = 0
@@ -215,6 +241,29 @@ def analyze(initial: dict[str, dict], outcomes: dict[str, bool]) -> dict:
         sub.append({"threshold": f">{thr * 100:.0f}%", "n": n, "k": k,
                     "rate_pct": round((k / n * 100) if n else 0.0, 3)})
 
+    # flow-stratified descriptives (EXPLORATORY, NOT claims): does dev_share>5%
+    # predict graduation WITHIN the high-flow stratum (>=50 SOL, F21-band proxy)?
+    # Added 2026-12-12 after observing rho(dev_share, max_sol)=0.718 — the C3
+    # "survivor" may be a flow proxy. Descriptive only; no gates, no claims.
+    strat: dict[str, dict[str, dict]] = {}
+    missing_sol = 0
+    for mint, s in initial.items():
+        if mint not in outcomes:
+            continue
+        d = s.get("dev_share")
+        if not isinstance(d, (int, float)):
+            continue
+        sol = sol_raised.get(mint)
+        if not isinstance(sol, (int, float)):
+            missing_sol += 1
+            continue
+        band = "sol>=50" if sol >= 50.0 else "sol<50"
+        grp = "dev>5%" if d > 0.05 else "dev<=5%"
+        cell = strat.setdefault(band, {}).setdefault(grp, {"n": 0, "k": 0})
+        cell["n"] += 1
+        if outcomes[mint]:
+            cell["k"] += 1
+
     grads = [d for d, g in joined if g]
     nongrads = [d for d, g in joined if not g]
     return {
@@ -229,6 +278,8 @@ def analyze(initial: dict[str, dict], outcomes: dict[str, bool]) -> dict:
         "survivors": survivors,
         "near_miss": near_miss,
         "exploratory_c3": sub,
+        "stratified": strat,
+        "missing_sol": missing_sol,
         "median_dev_share_graduated": (round(statistics.median(grads), 5)
                                        if grads else None),
         "median_dev_share_not_graduated": (round(statistics.median(nongrads), 5)
@@ -261,6 +312,17 @@ def render(res: dict) -> str:
                  ", ".join(f"{s['threshold']} n={s['n']} k={s['k']} ({s['rate_pct']}%)"
                            for s in res["exploratory_c3"]))
     lines.append("")
+    lines.append("  flow-stratified descriptives (exploratory, NOT claims):")
+    for band in ("sol>=50", "sol<50"):
+        parts = []
+        for grp in ("dev>5%", "dev<=5%"):
+            c = res.get("stratified", {}).get(band, {}).get(grp)
+            if c:
+                rate = (c["k"] / c["n"] * 100) if c["n"] else 0.0
+                parts.append(f"{grp}: {c['k']}/{c['n']} ({rate:.1f}%)")
+        lines.append(f"    {band}: " + (" | ".join(parts) if parts else "no data"))
+    lines.append(f"    (missing max_sol: {res.get('missing_sol', 0)})")
+    lines.append("")
     if res["survivors"]:
         lines.append(f"  VERDICT: strict-bar survivor(s): {', '.join(res['survivors'])}")
     elif res["near_miss"]:
@@ -290,6 +352,14 @@ def append_log(res: dict, path: Path) -> None:
         lift = f"{c['lift']}x" if c["lift"] is not None else "-"
         entry.append(f"- {c['cell']}: n={c['n']} k={c['k']} rate={c['rate_pct']}%"
                      f" lift={lift} p_corr={round(c['p_corr'], 4)} -> {c['verdict']}")
+    for band in ("sol>=50", "sol<50"):
+        parts = []
+        for grp in ("dev>5%", "dev<=5%"):
+            c = res.get("stratified", {}).get(band, {}).get(grp)
+            if c:
+                rate = (c["k"] / c["n"] * 100) if c["n"] else 0.0
+                parts.append(f"{grp} {c['k']}/{c['n']} ({rate:.1f}%)")
+        entry.append(f"- strat {band}: " + (" | ".join(parts) if parts else "no data"))
     if res["survivors"]:
         entry.append(f"- VERDICT: survivor(s): {', '.join(res['survivors'])}")
     elif res["near_miss"]:
@@ -310,10 +380,11 @@ def main() -> int:
 
     initial = load_initial_snapshots(SNAPSHOT_FILE)
     outcomes = load_outcomes(OUTCOME_FILE)
+    sol = load_sol_raised(OUTCOME_FILE)
     if not initial:
         print("no initial-phase snapshots found — nothing to study", file=sys.stderr)
         return 1
-    res = analyze(initial, outcomes)
+    res = analyze(initial, outcomes, sol)
 
     if args.json:
         print(json.dumps(res, indent=1))

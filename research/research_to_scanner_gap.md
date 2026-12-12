@@ -204,4 +204,31 @@ gradient is real. Re-run loop: `~/.hermes/scripts/memecoin_holder_study_daemon.s
 (6 h tick) appends every run to `research/holder_study_log.md`; manual:
 `./venv/bin/python holder_study.py --append-log`.
 
+### Run 2–3 (17:54 / 17:57 local): C3 clears the bar — PROVISIONAL, flow-confounded
+
+A 6th graduate (Rog, dev_share 9.5%, 82 SOL) landed between runs. Run 2: C3 >5% =
+5/77 = 6.49%, lift 4.71×, **p_corr 0.0173 → strict-bar survivor** (all three gates).
+Run 3 (442 joined): C3 5/78 = 6.41%, lift 4.72×, p_corr 0.0171 — survivor status
+persists. Per protocol the log records it; the interpretation below is the caveat.
+
+**Flow stratification (added to the study as exploratory descriptives) shows the
+signal is very likely a flow proxy, not an independent effect:**
+
+- spearman(dev_share, max_sol_raised) = **0.718** (n=435) — dev conviction tracks flow.
+- Cell SOL medians: C0 0.0, C1 0.2, C2 1.9, C3 12.1 SOL.
+- All 5 C3 graduates raised 57–82 SOL — inside the F21 ≥60-SOL band (79% grad).
+- Stratified: `sol>=50`: dev>5% 5/8 (62.5%) vs dev≤5% 1/2 (50.0%) — indistinguishable
+  at this n; `sol<50`: **0/432 graduates regardless of dev_share**. The entire
+  graduation signal lives in the high-flow stratum; within it, dev_share adds no
+  measurable separation yet.
+
+**Status: PROVISIONAL survivor, mechanism = flow proxy (working hypothesis).**
+No F-number assigned. Confirmation criteria before this earns anything:
+(a) k_C3 ≥ 10 on a later run; (b) the high-flow stratum grows to n ≥ 30 with a
+dev_share split that survives (e.g. dev>5% ≥ 2× dev≤5% within stratum); (c) the
+negative side (0/279 at dev_share ≤ 1%) stays significant as n grows. Until then
+this is dataset hygiene + hypothesis tracking, consistent with the −EV verdict:
+even a confirmed concentration→graduation link would be identification/avoidance
+input only, never a trade action (F70 precedent, AGENTS.md §8).
+
 Read-only w.r.t. market data. No orders.
