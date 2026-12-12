@@ -1,6 +1,6 @@
 # MemecoinsAI — Research Program Status & Synthesis
 
-**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** aba7d68 · **Tests:** 347 passing · **F-numbers:** F1–F72 used
+**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** 6f16db7 · **Tests:** 388 passing · **F-numbers:** F1–F72 used
 
 ## Bottom line
 
@@ -73,6 +73,14 @@ live in the scanner as avoidance/ranking inputs (R1+R2, commit aba7d68).
 
 redpump **F25** graduation claim: 9 events in 778 mints; static dataset, no
 new data coming. Left open, not refuted.
+
+**R4 holder-concentration study (LIVE dataset, new thread 2026-12-12):**
+pre-registered strict-bar analysis (`holder_study.py`, 6 h re-run daemon).
+Runs 1–3: C3 (dev_share >5%) = 5/78 grads, lift 4.7×, p_corr 0.017 →
+PROVISIONAL strict-bar survivor, but flow stratification shows the signal is
+confounded with F21 flow (rho=0.718; 0/432 graduates below 50 SOL regardless
+of dev_share; within-stratum dev split 5/8 vs 1/2 — indistinguishable).
+No F-number assigned; confirmation criteria in `research_to_scanner_gap.md`.
 
 ## Standing constraint
 
