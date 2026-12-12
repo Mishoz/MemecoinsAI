@@ -179,4 +179,29 @@ pipeline. What shipped:
 (graduations/rugs) → test concentration→outcome relationships against the strict bar →
 only then decide whether any of it earns a scoring role.
 
+## UPDATE (2026-12-12, evening): R4 STUDY — first pre-registered run (no survivors yet)
+
+`holder_study.py` implements the remaining half. Design (pre-registered in the script
+docstring): population = mints with an initial-phase snapshot (t≈0–5 s) joined to
+`launch_outcomes.jsonl` by mint; exposure = `dev_share`; four cells (==0, (0,1%],
+(1%,5%], >5%); outcome = graduated; one-sided exact binomial vs pooled base rate,
+Bonferroni ×4; gates per PATTERN_INDEX §1 (n≥30; lift >2×/<0.5×; p_corr<0.05).
+
+First run (17:49 local): 412 joined (154 pending), 5 graduates, base 1.21%.
+
+- **C3 >5%:** 4/76 = 5.26%, lift 4.34×, p_corr **0.0557** → NEAR-MISS (gates 1+2 pass,
+  gate 3 fails by 0.006)
+- **C0/C1 ≤1%:** 0/279 graduates → near-miss negative (p_corr 1.0 / 0.379). Post-hoc
+  combined 0/279 is NOT a claim — cells were pre-registered separately.
+- Exploratory dose-response (descriptive only): >5% 5.26%, >10% 6.38% (3/47),
+  >20% 7.69% (2/26)
+- Median dev_share: graduated 17.7% vs not-graduated 0.18%. All 5 graduates raised
+  57–79 SOL → inside the F21 ≥60-SOL band; flow confound NOT separable at small k.
+
+Verdict: hypothesis-generating gradient, **no strict-bar claim**. Power: C3 needs ~1.5–2×
+more joined mints (hours–1 day at ~250 joined-mints/h) to clear p_corr<0.05 if the
+gradient is real. Re-run loop: `~/.hermes/scripts/memecoin_holder_study_daemon.sh`
+(6 h tick) appends every run to `research/holder_study_log.md`; manual:
+`./venv/bin/python holder_study.py --append-log`.
+
 Read-only w.r.t. market data. No orders.
