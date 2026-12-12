@@ -231,4 +231,33 @@ this is dataset hygiene + hypothesis tracking, consistent with the −EV verdict
 even a confirmed concentration→graduation link would be identification/avoidance
 input only, never a trade action (F70 precedent, AGENTS.md §8).
 
+## UPDATE (2026-12-12, night): external corpus re-test — C3 REFINED, flow hypothesis supported
+
+`hf_corpus_replicate.py` on the Slinky21 corpus (798,430 launches, Jun 5 – Jul 14
+2026, pre-block0; citations [53]/[58]; log `research/external_corpus_log.md`,
+artifact `data/hf_corpus_replicate.json`). Suspect-excluded per KNOWN_ISSUES §2.1;
+base 0.832% (n=661,243). Dev cell × launch-time buy size (`initial_buy_sol`,
+tercile cut q66 = 1.0 SOL):
+
+| flow | dev cell | n | rate | lift |
+|---|---|---|---|---|
+| low+mid | ≤0.5% | 263,237 | 0.938% | 1.13× |
+| low+mid | 0.5–5% | 187,117 | 0.437% | 0.53× |
+| high | 0.5–5% | 22,486 | 0.583% | 0.70× |
+| high | 5–10% | 102,126 | **0.364%** | **0.44×** |
+| high | >10% | 86,276 | **1.983%** | **2.38×** |
+
+- **Concentration alone is NOT the signal.** dev>5% with low flow = 0.436% (BELOW
+  base); dev>10% WITH large initial buy (>1 SOL) = 1.98%, 2.4× — the only strong
+  cell at 1000× our scale. The 5–10% + high-flow band is actively NEGATIVE.
+- **Refinement for C3:** our forward C3 (>5%) mixes two opposite subpopulations.
+  Expect the survivor's lift to concentrate in the >10% + high-SOL sub-cell; the
+  5–10% portion should drag it down as the joined population grows. Future C3
+  analyses split at >10% and report flow-stratified numbers.
+- This supports the "C3 = flow proxy" working hypothesis on independent data, and
+  aligns with F70 (early ≥10 SOL reserve = the real commitment signal). Caveat:
+  corpus "flow" = initial_buy_sol (launch-time buy size), same family as our C3
+  SOL medians — not market-wide flow.
+- Confirmation criteria (a)(b)(c) unchanged; holder-study daemon (6h) keeps running.
+
 Read-only w.r.t. market data. No orders.

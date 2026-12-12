@@ -81,6 +81,25 @@ PROVISIONAL strict-bar survivor, but flow stratification shows the signal is
 confounded with F21 flow (rho=0.718; 0/432 graduates below 50 SOL regardless
 of dev_share; within-stratum dev split 5/8 vs 1/2 — indistinguishable).
 No F-number assigned; confirmation criteria in `research_to_scanner_gap.md`.
+**External re-test (2026-12-12 night):** the Slinky21 798K-launch corpus
+(`hf_corpus_replicate.py`, citations [53]/[58]) refines C3 — concentration only
+predicts graduation when backed by large launch-time buys (dev>10% + >1 SOL:
+1.98%, 2.38×, n=86K; dev 5–10% + high flow: 0.36%, 0.44× — BELOW base). The
+flow-proxy hypothesis is supported on independent data; C3 analyses now split
+at >10%.
+
+**External corpus replication (2026-12-12):** Slinky21/Pumpfun_Memecoin_Corpus
+(798,430 launches, Jun 5–Jul 14 2026, MIT, pre-block0) + CCS'26 "Meme Coin
+Factories" paper (arXiv:2609.10246) mined and replicated via
+`hf_corpus_replicate.py` → `research/external_corpus_log.md`. Three results:
+(1) T25-CLOSE — graduates median −86.7% at 24h, 80.2% failed labels, 0.1%
+liquid at 48h: post-grad lottery closed on external data (eighth confirmation
+graduation ≠ profit); (2) F58-EXT — clean creator history 2.1× gradient
+(1.213% vs 0.579%, n=797K): strongest surviving ID signal confirmed at scale;
+(3) R4-REFINE above. All identification-only; the −EV verdict is unchanged and
+now externally corroborated. Block0 fee (Dec 4: 1% on non-creator creation-block
+buys, creator wallets exempt) postdates the corpus; our forward window
+(Dec 6–12) is post-fee and still −EV (1.08% grad, dd90 83.1% worsening).
 
 ## Standing constraint
 

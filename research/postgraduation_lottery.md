@@ -71,4 +71,25 @@ So the escape clause is shut: the ~30% pumpers are only weakly predictable ex-an
 and every adjacent identification signal tested since has come back profitable-
 negative. The lottery verdict stands as written, with more evidence behind it.
 
+## EXTERNAL CONFIRMATION (2026-12-12): T25-CLOSE on the 798K Slinky21 corpus
+
+Independent pre-block0 window (Jun 5 – Jul 14 2026), `postgard_outcomes.parquet`
+(5,669 graduated tokens with full post-grad price paths). Replicated by
+`hf_corpus_replicate.py` → `research/external_corpus_log.md`, citation [53]/[58].
+
+- **80.2% of graduates are "failed"** (dead 47.5% / pump_dump 18.9% / slow_bleed
+  13.8%). Only **3.4% are "sustained"** (still positive at 24h).
+- **Median 24h price change for a graduate: −86.7%** (mean +25.8% is a right-tail
+  artifact). Only **12.2% of graduates are positive at 24h**; 14.6% at 6h; 20.7% at 1h.
+- **Liquidity evaporates:** 31% still liquid at 24h, **0.1% (6 of 5,669) at 48h.**
+- By label, 24h median: dead −72%, pump_dump −92%, slow_bleed −94%, minor_pump −88%,
+  major_pump −46% (mean +321% = explosive-winner tail), sustained +236% (mean +882%,
+  the only 100%-positive cell, n=194).
+
+This is the **eighth** independent confirmation that graduation ≠ profit, and the
+strongest: even the "success" event is followed by a median −87% drawdown, and the
+rare sustained winners are untradeable at scale (0.1% liquid at 48h). The post-grad
+lottery is closed on external data, not just our own. The monetization question is
+answered: **buying launches, or graduates, is −EV for the median participant.**
+
 Read-only. No orders.

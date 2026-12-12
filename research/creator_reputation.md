@@ -443,6 +443,25 @@ T36 caveats:
   trajectory, has patterns) before treating `has_uri` as behavioral.
 - Identification-only; monetization remains closed (T30/T30b, F51-F52).
 
+## EXTERNAL CONFIRMATION (2026-12-12): F58-EXT on the 798K Slinky21 corpus
+
+Independent pre-block0 window (Jun 5 – Jul 14 2026), `tokens.parquet` creator-history
+columns (`creator_past_rugs`, `creator_past_tokens` — pre-window history the corpus
+builder reconstructed from full trade history). Replicated by `hf_corpus_replicate.py`
+→ `research/external_corpus_log.md`, citation [53]/[58]. Suspect-excluded (§2.1).
+
+- **Clean creator history = 2.1× gradient:** `creator_past_rugs==0` graduates at
+  **1.213%** (n=169,956) vs `rugs>=1` at **0.579%** (n=626,975).
+- **First-launch advantage:** `creator_past_tokens==0` → **1.149%** vs 0.55–0.65%
+  for every experienced bucket (1–10, 11–100, >100 flat). The advantage is for the
+  FIRST coin, then saturates — matching the CCS'26 paper's Appendix J ("graduation
+  rate drops sharply after the first coin within a community") and our F58.
+
+This is external, 1000×-scale confirmation of F58 (established first-launch, 2.72×
+on our n=749) and the R2 serial-rug score direction. **Clean creator history is the
+strongest surviving identification signal** — but it predicts GRADUATION, not profit
+(see T25-CLOSE: graduates median −87% at 24h). Identification-only; monetization closed.
+
 ## Sources
 
 [4] https://huggingface.co/datasets/Diogenesprofesor/memecoins-solana
