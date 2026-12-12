@@ -357,3 +357,4 @@ GeckoTerminal) covering the last 24h in real time.
 [52] https://pump.fun/docs/mayhem-mode-disclaimer
 [53] https://huggingface.co/datasets/Slinky21/Pumpfun_Memecoin_Corpus
 [54] https://huggingface.co/api/datasets/streppy/solana-pump-open
+[55] https://www.youtube.com/watch?v=BrUcHYAXo3U (@climber.Crypto, "how us teenagers make $50k/month by creating crypto memecoins" — dev-side playbook; content analysis only, see research/dev_side_playbook.md)

@@ -330,7 +330,8 @@ slots, max single-slot share, failed txs). Scripts: `Datasets/t35_feasibility.py
   retrospectively — confirmed, not inferred.
 - The ex-ante grad-discrimination route map is now complete: feed-based
   features closed (T28b/T30), creator wallet age = identification-only
-  (F58, awaits fresh-window replication), creator launch history replicated
+  (F58, replicated fresh 2026-12-11/12: n=423 3.78% p=4.1e-06; cumulative
+  n=749 3.20% 2.72x p=1.5e-05), creator launch history replicated
   negative (F18/F50/F59), on-chain launch microstructure INFEASIBLE (F61).
   No retrospective free-data route to a graduate discriminator remains open.
 - If launch-era microstructure is ever wanted, it must be PROSPECTIVE: a

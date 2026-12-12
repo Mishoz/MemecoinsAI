@@ -1,6 +1,6 @@
 # MemecoinsAI — Research Program Status & Synthesis
 
-**Date:** 2026-12-10 · **Branch:** feature/p0-p1-foundation · **HEAD:** 6998f1e · **Tests:** 347 passing · **F-numbers:** F1–F71 used
+**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** aba7d68 · **Tests:** 347 passing · **F-numbers:** F1–F72 used
 
 ## Bottom line
 
@@ -48,15 +48,26 @@ pricing (T26) · smugcalls signal (F40/F44) · early-window microstructure
 
 ## Replication queue (confirmation, not discovery)
 
-- **T52** — F70 out-of-sample replication on post-trigger mints. Watcher
-  (pid 1275385) fires at n_res≥500, ~15:30–16:00 UTC 2026-12-10. Verdict =
-  which of the 7 T47-flagged cells re-flag. Identification robustness only.
+- **T52 — DONE 2026-12-12** (commit 26fb515): F70 OOS replication on post-trigger
+  mints; 7/7 T47-flagged cells re-flag. Identification robust; monetization closed.
 - **T33-4 (F58)** — DONE 2026-12-11: fresh-window replication of F58 CONFIRMED
   (first-launch established 3.78%, 4.0×, n=423, p=4.1e-6). See `forward_validation_log.md`.
 - **T31-4 / T33-4 (F59)** — F59 portion DONE 2026-12-11: the non-sat 10+ launcher
   zero-graduate cohort REPLICATED on the fresh window (0/1,314 mints, 53 creators,
-  P~1e-6). See `forward_validation_log.md`. Remaining T30b + F21/F50 replication
-  still open (needs trajectory/microstructure data, not just the wallet-age cache).
+  P~1e-6). See `forward_validation_log.md`.
+- **T30b (F51/F52)** — DONE 2026-12-12: rebuilt harness reproduced the original
+  window exactly, then 0/44 tradeable cells on the fresh window; X4 "edge" scales
+  with capture density (artifact, not market edge); X4f tradeable form collapses
+  on every entry. Sub-1h exit CLOSED. `data/t30b_replicate_out.txt`.
+- **F21 + F50** — DONE 2026-12-12: F21 flow→grad monotonic gradient REPLICATED,
+  stronger than the original (20-60 SOL bucket 48.3% grad vs 33.7%; 60+ 88.9%).
+  F50 dose-response REPLICATED on a 4th window: grad 2.45%→0% across the dose;
+  100+ mints 0/1,120 grads; 7 factory wallets = 13% of window mints, zero grads
+  (P~1e-6). `data/f21_f50_replicate_out.txt`.
+
+**Replication queue is EMPTY as of 2026-12-12 09:45 UTC.** All confirmation work
+is done; the three surviving identification signals (F70, F58/F59, F21/F50) are
+live in the scanner as avoidance/ranking inputs (R1+R2, commit aba7d68).
 
 ## Open (not refuted — merely underpowered)
 

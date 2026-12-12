@@ -64,3 +64,70 @@ VERDICT: F58 REPLICATED — first-launch established-wallet lift holds on the fr
 
 ## 2026-12-12 08:06 UTC — daemon forward-validation (since=all)
 - resolved=13481 analyzed=13308 | active n=3477 dd50=92.3% dd90=83.1% grad=4.3% | all grad=1.1% dead=67.9% | curve0>0.7 n=314 grad=92 (29.3%) dd90=67.2%
+
+
+## 2026-12-12 09:35 UTC — T30b fresh-window replication (sub-1h exit grid, REBUILT harness)
+
+Harness: t30b_replicate.py rebuilt from the frozen spec in sub1h_exit_edge.md
+(original Datasets/ harness lost). Harness VALIDATED by reproducing the original
+window exactly: E0/X0 n=3,165, median 0.926, trim2 0.695 (frozen F51 numbers).
+
+Window: 2026-12-10T06:33Z .. open (~2.2 days) | 6,511 usable mints (>=3 usable
+snapshots; capture ~2x denser than the original window — ~2,960 vs 931 mints/day,
+consistent with the T31 tracker fixes capturing more of the lifecycle).
+
+Results (48 cells, frozen adjudication n>=30 & trim2>1.0 & median>1.0):
+- Tradeable cells (excl. X3 oracle + X4 survivorship family): 0/44 candidates.
+- X4 family: 4/4 cells pass robust adjudication — IDENTICAL structure to the
+  original window (E0/X4 med 9.72, E1/X4 9.69, E2/X4 3.34, E3/X4 9.72 fresh vs
+  1.60-1.90 original).
+- X4f (the TRADEABLE form with window-end fallback) COLLAPSES on every entry:
+  medians 0.029-0.153, trim2 0.58-0.69 — no candidate. F52 replicated.
+- X4 multipliers are ~5x larger than the original window while trigger rates are
+  similar (3.4-11.5% vs 2.4-14.4%) — the X4 'edge' scales with capture density,
+  further proving it is a capture-timing artifact, not a market edge.
+- Median-cell economics are much worse fresh than original (E1/X0 med 0.024 vs
+  0.121; X1 fixed-time medians 0.03-0.22 vs 0.95-0.96): denser capture includes
+  many more from-first-contact mints that round-trip hard.
+
+VERDICT: F51 + F52 REPLICATE on the fresh window. Sub-1h execution/exit remains
+CLOSED. Full table: data/t30b_replicate_out.txt (fresh), data/t30b_orig_validation.txt (original-window harness check).
+
+
+## 2026-12-12 09:45 UTC — F21 + F50 fresh-window replication (queue COMPLETE)
+
+Harness: f21_f50_replicate.py (rebuilt; original Datasets/ harnesses lost).
+Window: 2026-12-10T06:33Z .. open (~2.2 days, daemon capture).
+
+F21 (early net flow -> graduation IDENTIFIER; profit side closed by F24):
+joined mints 7,772 | baseline grad 1.377% | monotonic gradient REPLICATED:
+  negative 0.308% (0.22x) | 0-5 SOL 0.783% (0.57x) | 5-20 6.486% (4.7x)
+  20-60 SOL 48.276% (35.1x, n=87, 42 grads) | 60+ SOL 88.889% (64.6x, n=18)
+Absolute separation STRONGER than the original corpus (20-60: 33.7% there).
+Note: net flow approximated as sol_raised delta over first 300s of observation
+(trajectory snapshots; original used 60s trade buckets — sub1h doc already notes
+F21-style entry cannot be replicated exactly on this file).
+
+F50 (in-window serial-creator dose-response; associational, not leak-free):
+fresh resolved outcomes 8,709 | creators 3,028 | baseline grad 1.229%:
+  1 mint: 2.451% grad, 35.0% dead, med maxSOL 2.86
+  2-4: 1.709%, 53.6%, 0.79 | 5-9: 0.559%, 62.9%, 0.36
+  10-99: 0.822%, 71.6%, 0.30 | 100+: 0.000% (0/1,120!), 86.0% dead, 0.06
+Dose-response REPLICATED (4th independent window): grad falls 2.45%->0%, dead
+rises 35%->86%, median capital inflow falls 48x across the dose. 7 factory
+wallets (100+ mints) produced 13% of window mints with ZERO graduates
+(expected ~13.8 at baseline; P(X=0) ~ 1e-6). Single-launch creators graduate
+at 2x baseline — consistent with F58 first-launch effect.
+
+QUEUE STATUS: T52 DONE (26fb515), F58 DONE (n=749, 2.72x, p=1.5e-05),
+T30b DONE (F51+F52 replicate), F21+F50 DONE. The research queue is EMPTY.
+Verdict unchanged: buying pump.fun launches is -EV; identification signals
+(F21 flow, F50/F58 creator reputation, curve0) are real, early, leak-free,
+and now all live in the scanner as avoidance/ranking inputs (R1+R2).
+Full tables: data/f21_f50_replicate_out.txt.
+
+## 2026-12-12 12:06 UTC — daemon forward-validation (since=all)
+- resolved=14261 analyzed=14062 | active n=3708 dd50=92.6% dd90=83.3% grad=4.1% | all grad=1.1% dead=67.6% | curve0>0.7 n=319 grad=93 (29.2%) dd90=67.7%
+
+## 2026-12-12 13:41 UTC — daemon forward-validation (since=all)
+- resolved=14465 analyzed=14266 | active n=3768 dd50=92.4% dd90=83.2% grad=4.1% | all grad=1.1% dead=67.5% | curve0>0.7 n=319 grad=93 (29.2%) dd90=67.7%

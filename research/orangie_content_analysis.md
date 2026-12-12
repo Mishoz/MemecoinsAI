@@ -1,9 +1,12 @@
 # Orangie (@OrangieWEB3) — content analysis
 
-Date: 2026-12-11. Corpus: 74 of 78 channel videos transcribed (1.73M chars) via the
+Date: 2026-12-11, updated 2026-12-12. Corpus: 75 of 78 channel videos transcribed (1.79M chars) via the
 Chromium "Show transcript" panel into `data/orangie/transcripts_browser/` (the
 `youtube_transcript_api` route IP-blocked at video ~10; browser route completed the set).
-4 videos have transcripts disabled (all "$X into $Y" hype videos + one livestream).
+3 videos have transcripts disabled (hype videos + one livestream). The "$1,000 to $10,000 challenge"
+video (V2rjTf5LBnY, added 2026-12-12) was previously counted as disabled — its "Show transcript"
+button is hidden in the DOM but responds to a programmatic `.click()`; timedtext/innertube API
+routes are soft-blocked from this egress (empty 200s / 400 precondition), UI route only.
 Index: `data/orangie/CORPUS_INDEX.tsv`. Method: full-corpus theme scan + targeted
 extraction of first-person methodology/risk/loss statements (not a word-by-word read).
 
@@ -40,6 +43,33 @@ Grok/AI bots, Polymarket/"prosperity" checks.
   200k," "another 50K on DCTY," "I fumbled over $75,000."
 - Wins are real but high-variance: "$12,000 on $2,500 overnight," "$57,000 on this trade,"
   "$450,000 in 30 days."
+
+## The $1K→$10K challenge video (V2rjTf5LBnY, added 2026-12-12)
+Format: Orangie + Chance run "$1,000 → $10,000 on FOMO," physically chained together with
+punishments; claim to finish in ~2.5 days / 27 hours of screen time.
+- P&L arc (his own words): day 1 only +$500 ("cooked"); day 2 +$1.5K ("3x of what we did on
+  day one"); final day +$7,000 ("we made $7,000 in one day") to hit $10K "in under 27 hours"
+  with "90% of the lowest volume onchain has seen in months." Also claims "up 60k on the
+  random thing" on the side.
+- Strategy statements (corroborates corpus, adds little new):
+  - "Patience is like the number one thing"; "trenching is literally just sitting on here and
+    watching and waiting" — buy what "could get attention," front-run the attention.
+  - Day-2 rule set: "keep the stop losses tight, low market cap, try and get easy 2xs."
+  - Profit-taking discipline only formed AFTER failing it: day 1 they were "up great amounts"
+    (~$3K balance) and "never took profit" → next day "strict rules of when we hit this amount
+    of profit, we got to take it." "Get in, make some freaking money, and get the out."
+  - Small-account filter: skip coins already at $76M mcap ("you're not going to make a lot of
+    multiples on $1,000"); stick to "most coins under a million dollar mcap."
+  - Trader discovery via FOMO leaderboard/trending top holders (names dropped: Frank, Solstice,
+    point farm cap, Ether Monk, Anom).
+- Why signal value is low: no verifiable tickers/entries/exits (coin mentions are vague: CR7,
+  Deadpool, Katecoin remake, GTA 6, Fistbone, Float, Stonk, "ore", Rizzy); nothing backtestable.
+  Survivorship packaging throughout: "we just proved that anybody can get onto the trenches and
+  10x their money in a couple days." Uncopyable-win claim ("no copy traders… anon wallet… they
+  can't even see the coin we're buying") is unaudited and sits oddly beside his admitted
+  copy-trading habits elsewhere in the corpus.
+- Verdict: behavioral evidence only — same pattern as the corpus (thin risk framework,
+  profit give-backs, attention-based entries), plus one more "$X→$Y challenge" genre data point.
 
 ## How this maps to the program's converged verdict
 The research concluded: buying pump.fun launches is **−EV**; "edge" signals (F58 first
