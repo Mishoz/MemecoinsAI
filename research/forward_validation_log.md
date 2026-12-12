@@ -131,3 +131,9 @@ Full tables: data/f21_f50_replicate_out.txt.
 
 ## 2026-12-12 13:41 UTC — daemon forward-validation (since=all)
 - resolved=14465 analyzed=14266 | active n=3768 dd50=92.4% dd90=83.2% grad=4.1% | all grad=1.1% dead=67.5% | curve0>0.7 n=319 grad=93 (29.2%) dd90=67.7%
+
+## 2026-12-12 17:41 UTC — daemon forward-validation (since=all)
+- resolved=15539 analyzed=15340 | active n=4064 dd50=92.4% dd90=83.3% grad=4.2% | all grad=1.1% dead=67.4% | curve0>0.7 n=333 grad=95 (28.5%) dd90=68.2%
+
+## 2026-12-12 18:59 UTC — daemon forward-validation (since=all)
+- resolved=15580 analyzed=15381 | active n=4077 dd50=92.4% dd90=83.3% grad=4.1% | all grad=1.1% dead=67.4% | curve0>0.7 n=333 grad=95 (28.5%) dd90=68.2%

@@ -1,14 +1,24 @@
 # MemecoinsAI — Research Program Status & Synthesis
 
-**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** be0d13b · **Tests:** 388 passing · **F-numbers:** F1–F72 used
+**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** 63cb7f3 · **Tests:** 402 passing · **F-numbers:** F1–F72 used
 
 ## Bottom line
 
 The offensive edge-search has **CONVERGED**. No monetizable (offensive
-buy-side) edge exists in the free/self-serve data space — confirmed **7+
+buy-side) edge exists in the free/self-serve data space — confirmed **9
 independent times**. Three ex-ante identification signals survive, but none
 monetize. Discovery is **~95% complete**; the remaining ~5% is replication /
 robustness that can only *confirm* the verdict, not discover a new edge.
+
+**Definitive offensive-edge record: research/offensive_edge_search.md** (2026-12-12).
+It closes the last two launch-adjacent offensive hypotheses: (a) **post-graduation
+momentum** — a first-cut label-based study falsely showed 4–5x "survivors," caught
+as **outcome_label leakage** (the label is built from the same early price path as
+the feature), then a clean leakage-free future-return test found **no survivor**
+(buy-after-pump loses to the median: −9.6%/−0.1% median, ~30% win rate) = 9th −EV
+confirmation; and (b) **shorting predicted rugs** — structurally infeasible for
+small-cap pump.fun graduates (no pre-grad borrow, no lending/perp listing). Study
++ 14 offline tests + run log committed (postgrad_momentum_study.py).
 
 ## Why there is no offensive edge
 
