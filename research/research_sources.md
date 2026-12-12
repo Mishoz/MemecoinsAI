@@ -360,4 +360,33 @@ GeckoTerminal) covering the last 24h in real time.
 [55] https://www.youtube.com/watch?v=BrUcHYAXo3U (@climber.Crypto, "how us teenagers make $50k/month by creating crypto memecoins" — dev-side playbook; content analysis only, see research/dev_side_playbook.md)
 [56] https://www.youtube.com/watch?v=uyer_2gFYzo (Tyrelle Anderson-Brown, "How I Use Grok ai to Trade Memecoins in 2026 (GrokBot Setup)", 2026-10-15 — agentic trading/smart-money/shill tooling setup; content analysis only, see research/dev_side_playbook.md UPDATE 2026-12-12)
 [57] https://www.youtube.com/watch?v=fKYKqqZU4tM (Drei Flips, "How do you actually find good coins? (Memecoin narratives)", 2026-08-21 — retail narrative taxonomy; content analysis only, see research/market_psychology.md §8)
-[58] https://arxiv.org/abs/2609.10246 (Szwajcok, Tsuchiya, Liu, Soska, Payer, Christin — "Meme Coin Factories: Uncovering Large-Scale Manipations on pump.fun", CCS 2026. 15.2M-coin / 2-year academic manipulation study: wash-trade → graduation 2.0% vs 0.90% (500+ wash trades 9.64%); copycat original 9.2% vs copycat 0.86%; top-1% creator clusters = 58.6% of all coins; first coin in a community graduates far above subsequent. External corroboration of F21/F50/F58/F63. Replicated against the [53] Slinky21 corpus in hf_corpus_replicate.py → research/external_corpus_log.md)
+[58] https://arxiv.org/abs/2609.10246 (Szwajcok, Tsuchiya, Liu, Soska, Payer, Christin — "Meme Coin Factories: Uncovering Large-Scale Manipulations on pump.fun", CCS 2026. 15.2M-coin / 2-year academic manipulation study: wash-trade → graduation 2.0% vs 0.90% (500+ wash trades 9.64%); copycat original 9.2% vs copycat 0.86%; top-1% creator clusters = 58.6% of all coins; first coin in a community graduates far above subsequent. External corroboration of F21/F50/F58/F63. Replicated against the [53] Slinky21 corpus in hf_corpus_replicate.py → research/external_corpus_log.md)
+
+## Source-sweep addendum (2026-12-12, all-hands info gathering)
+
+- **[54] streppy/solana-pump-open — EXCLUDED (§8, credential-gated).** Event-level raw
+  pump.fun + PumpSwap parquet (Aug 31 – Nov 22 2026, MIT, would have covered the
+  post-block0 regime + creator-fee/cashback events), but the files are **gated: HTTP 401
+  "must be authenticated."** AGENTS.md §8 excludes credential-gated sources, so the
+  dev-side creator-fee/cashback economy is **not extractable from free data.** Metadata
+  is public; payloads are not.
+- **Mint/freeze-authority rug check is non-discriminating on pump.fun.** Sampled live
+  mints (mainnet-beta getAccountInfo, keyless): mintAuthority=None, freezeAuthority=None
+  on all — pump.fun renounces both at creation. The scanner's "primary rug signal"
+  (pumpfun_scanner.py:196-211, active mint authority) therefore never fires on legitimate
+  pump.fun launches; it is a harmless safety net, not a pump.fun discriminator. Real
+  pump.fun rug risk is economic (dev concentration, creator history, flow) — exactly what
+  R4 capture / F58 / the sustained profile target.
+- **RugCheck API (api.rugcheck.xyz/v1/tokens/{mint}/report) — free, keyless (HTTP 200),
+  available but NOT integrated.** Exposes score, rugged, creatorTokens, topHolders,
+  insiderNetworks / graphInsidersDetected, launchpad, deployPlatform, totalHolders,
+  liquidity. The insider-network detection is the only dimension we don't already capture;
+  it is third-party proprietary, rate-limited per mint, and largely redundant with our
+  economic signals. Logged as an optional cross-check source, not wired in (keeps the
+  scanner dependency-light and §8-clean).
+- **[53] Slinky21 corpus — MINED** (798,430 launches): T25-CLOSE, F58-EXT, R4-REFINE,
+  SUSTAINED-PROFILE → research/external_corpus_log.md, hf_corpus_replicate.py.
+- Net: the free/self-serve source surface is now exhausted for launch-buying research.
+  The only richer source (event-level creator-fee/cashback) is gated and excluded. The
+  −EV verdict stands, externally corroborated; no new monetizable angle is reachable
+  under §8.
