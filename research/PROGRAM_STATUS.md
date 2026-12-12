@@ -1,6 +1,6 @@
 # MemecoinsAI — Research Program Status & Synthesis
 
-**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** 6f16db7 · **Tests:** 388 passing · **F-numbers:** F1–F72 used
+**Date:** 2026-12-12 · **Branch:** feature/p0-p1-foundation · **HEAD:** 47f8878 · **Tests:** 388 passing · **F-numbers:** F1–F72 used
 
 ## Bottom line
 
@@ -100,6 +100,17 @@ graduation ≠ profit); (2) F58-EXT — clean creator history 2.1× gradient
 now externally corroborated. Block0 fee (Dec 4: 1% on non-creator creation-block
 buys, creator wallets exempt) postdates the corpus; our forward window
 (Dec 6–12) is post-fee and still −EV (1.08% grad, dd90 83.1% worsening).
+**(4) SUSTAINED-PROFILE:** the only value-retaining graduate cell (194 tokens,
+100% positive at 24h) has a coherent ex-ante profile — clean creator (64.9% rugs==0
+vs 29% dead), dev>5%, launch buy >1 SOL, fast graduation, almost never mayhem.
+A leakage-free rule (rugs==0 & dev>5 & ibs>1 & not-mayhem) matches 4.07% of launches,
+graduates 3.3× base, and its graduates are 8.29% sustained (2.4× base). Mayhem tokens
+graduate ~5× more but are 2.6% of sustained vs 57% of dead — a pump-dump mill,
+validating the scanner's mayhem flag. Every ex-ante feature is ALREADY captured live
+(serial_rug, R4 dev_share, initialBuy, mayhem) — the 798K corpus confirms R4 capture
+supplies the missing dev-concentration feature. Monetization stays closed (sustained
+0.1% liquid at 48h); identification/ranking refinement only. See
+`research/external_corpus_log.md` §SUSTAINED-PROFILE.
 
 ## Standing constraint
 
