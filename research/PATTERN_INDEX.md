@@ -30,8 +30,8 @@ below is an outcome-*incidence* lift, not a monetizable edge. See §5.
 | F# | Pattern | Verdict | Key stat | Note |
 |----|---------|---------|----------|------|
 | **F70** | first-60s reserve dynamics (first_sol / peak_gain / first_real_sol cells) | **POSITIVE identification** (7 cells: dead-suppression + strong-boost within the watchlist) | A5 ≥10 SOL → strong 90.4% (3.70×); monetization NEGATIVE (median −53%…−92%) | `prospective_capture.md` (T47/F70) |
-| **F58** | first launch by an **established wallet** (>7d or ≥1,000 sigs) | **FLAG-passing, multiplicity-robust** | grad **2.87% (3.35×)**, n=383, **p=5.7e-4**; veteran/saturated-only 3.44% (4.01×), p=2.5e-4 | `creator_reputation.md` (T32/T33) |
-| **F59** | **non-saturated 10+ launchers** = sharpest *negative* cohort | **FLAG (negative direction)** | **0/775 graduates**; saturation is volume-dependent | `creator_reputation.md` (T33) |
+| **F58** | first launch by an **established wallet** (>7d or ≥1,000 sigs) | **REPLICATED on fresh window** (FLAG-passing, multiplicity-robust) | orig grad **2.87% (3.35×)**, n=383, p=5.7e-4; **fresh window 3.78% (4.0×), n=423, p=4.1e-6** | `creator_reputation.md` (T32/T33); `forward_validation_log.md` |
+| **F59** | **non-saturated 10+ launchers** = sharpest *negative* cohort | **REPLICATED on fresh window** (negative direction) | orig **0/775 graduates**; **fresh window 0/1,314 (53 creators), P~1e-6**; saturation is volume-dependent | `creator_reputation.md` (T33); `forward_validation_log.md` |
 | **F50 / F18** | serial-creator **prior-launch-volume dose-response** | replicates flag-passing; now shown **redundant with F70** | F71/T53: F18×F70 do not combine — F70 subsumes F18 | `research_sources.md`, `creator_reputation.md` |
 | **F17** | **factory / recycled-tweet batches** | **clean NEGATIVE filter** | batches **87% dead** | `tweet_factory.md` |
 | **F22** | **creator rug-history** | clean large-sample filter | directional | `early_window_microstructure.md` |

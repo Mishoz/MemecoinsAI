@@ -232,6 +232,65 @@ def test_score_creator_conviction_component():
     assert abs(s2 - base - 5.0) < 1e-9
 
 
+def test_graduation_alone_no_longer_earns_liquidity_bonus():
+    """R1 (F37 / PHASE1 §4.5): graduation is a top, not a buy signal — the
+    median graduate dumps -94% within 30 min. So `graduated=True` must NOT
+    earn the +20 bonus on its own; only real DEX liquidity (>= $1,000) does.
+    Under the old `liquidity >= 1000 or graduated` rule this diff was 0."""
+    l_grad_only = _launch(liquidity_usd=0.0)
+    l_grad_only.graduated = True              # graduated, but no DEX liquidity
+    s_grad_only = score_launch(l_grad_only)   # freshness +10 only
+    l_liq = _launch(liquidity_usd=5000.0)     # real liquidity, not graduated
+    s_liq = score_launch(l_liq)               # +20 liquidity, +10 fresh
+    assert s_liq - s_grad_only == pytest.approx(20.0)
+
+
+class _StubCreatorHist:
+    """Minimal creator-history stub for R2 avoidance tests (mirrors
+    tests/test_pump_sniffer.py::StubCreatorHistory)."""
+
+    def __init__(self, serial):
+        self.serial = set(serial)
+
+    def is_serial_rug(self, creator):
+        return creator in self.serial
+
+
+def test_serial_rug_creator_is_capped_and_flagged():
+    """R2 (F18-F20 / F59): a launch by a known serial-rug creator (>=10 prior
+    launches, 0 graduates) is capped far below any hot threshold and flagged
+    AVOID — but still scored and printed, never silently hidden."""
+    import pumpfun_scanner as ps
+    l_serial = _launch(buys=100, sells=1, volume_usd=10000.0,
+                       liquidity_usd=5000.0, mint_authority_renounced=True,
+                       freeze_authority_renounced=True, age_min=2.0)
+    l_serial.creator = "rugger"
+    hist = _StubCreatorHist({"rugger"})
+    s_serial = ps.score_launch(l_serial, creator_hist=hist)
+    assert s_serial <= ps.SERIAL_RUG_SCORE_CAP
+    assert "serial-rug-creator(AVOID)" in l_serial.flags
+    # an identical first-time launch is NOT capped and NOT flagged
+    l_fresh = _launch(buys=100, sells=1, volume_usd=10000.0,
+                      liquidity_usd=5000.0, mint_authority_renounced=True,
+                      freeze_authority_renounced=True, age_min=2.0)
+    l_fresh.creator = "newbie"
+    s_fresh = ps.score_launch(l_fresh, creator_hist=hist)
+    assert s_fresh > ps.SERIAL_RUG_SCORE_CAP
+    assert "serial-rug-creator(AVOID)" not in l_fresh.flags
+
+
+def test_score_launch_back_compat_without_creator_hist():
+    """Back-compat: creator_hist defaults to None, so every existing
+    single-arg caller scores exactly as before (no avoidance applied)."""
+    l = _launch(buys=100, sells=1, volume_usd=10000.0,
+                liquidity_usd=5000.0, mint_authority_renounced=True,
+                freeze_authority_renounced=True, age_min=2.0)
+    l.creator = "rugger"
+    s = score_launch(l)
+    assert s > 50.0
+    assert "serial-rug-creator(AVOID)" not in l.flags
+
+
 def test_score_mayhem_flag_only():
     l = _launch(age_min=60)
     l.mayhem = True

@@ -65,6 +65,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from creator_history import CreatorHistory
+
 logger = logging.getLogger("pumpfun_scanner")
 
 # pump.fun bonding-curve program (mainnet + devnet), per pump-public-docs
@@ -79,6 +81,35 @@ PORTAL_WS_URL = "wss://pumpportal.fun/api/data"
 SEEN_FILE = Path("data/pumpfun_seen.json")
 HOT_FILE = Path("data/hot_launches.log")
 SEEN_CAP = 5000
+# Creator-reputation avoidance (R2): serial-rug store + score cap. F18-F20 /
+# F59: a deployer with >=10 prior launches and zero graduates produced 0/821
+# (and 0/1,314 on the fresh window) graduates — a robust negative — so such
+# launches are capped far below any hot threshold instead of silently dropped.
+CREATOR_HIST_FILE = Path("data/creator_history.json")
+OUTCOMES_FILE = Path("data/launch_outcomes.jsonl")
+SERIAL_RUG_SCORE_CAP = 5.0
+
+_CREATOR_HIST: "CreatorHistory | None" = None
+
+
+def get_creator_hist() -> "CreatorHistory":
+    """Lazy-load the creator-reputation store (R2; F18-F20/F59 avoidance).
+
+    Loads ``data/creator_history.json``; if empty/missing, bootstraps from
+    ``launch_outcomes.jsonl``. Fail-open: on any error an empty store is
+    returned so avoidance never crashes or suppresses detection (mirrors
+    ``pump_sniffer.creator_tag``).
+    """
+    global _CREATOR_HIST
+    if _CREATOR_HIST is None:
+        try:
+            hist = CreatorHistory.load(CREATOR_HIST_FILE)
+            if hist.is_empty():
+                hist = CreatorHistory.build_from_outcomes(OUTCOMES_FILE)
+            _CREATOR_HIST = hist
+        except Exception:  # noqa: BLE001 — avoidance must never break scanning
+            _CREATOR_HIST = CreatorHistory()
+    return _CREATOR_HIST
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -263,11 +294,14 @@ def portal_event_to_launch(msg: object) -> Optional[Launch]:
     )
 
 
-def score_launch(l: Launch) -> float:
+def score_launch(l: Launch, creator_hist: "CreatorHistory | None" = None) -> float:
     """0-100 heuristic score. Components (documented, no black box):
       +30 buy pressure (buys > sells, scaled by buy share)
       +25 volume (log-scaled, full at >= $1,000 24h volume)
-      +20 liquidity/graduation (has DEX liquidity or graduated)
+      +20 liquidity (has DEX liquidity >= $1,000). Graduation alone does
+             NOT count: F37 / PHASE1 §4.5 show graduation is a top, not a
+             buy signal (median graduate dumps -94%), so rewarding it
+             contradicted the research. (R1, applied 2026-12-12.)
       +15 safety (mint + freeze authority renounced)
       +10 freshness (< 5 min old)
       +5  creator conviction (portal feed: creator bought SOL at create)
@@ -282,7 +316,7 @@ def score_launch(l: Launch) -> float:
     if l.volume_usd > 0:
         import math
         s += 25 * min(1.0, math.log10(1 + l.volume_usd) / 3.0)  # full at ~$999
-    if l.liquidity_usd >= 1000 or l.graduated:
+    if l.liquidity_usd >= 1000:
         s += 20
     elif l.liquidity_usd > 0:
         s += 10
@@ -300,6 +334,17 @@ def score_launch(l: Launch) -> float:
         s += 5
     if l.mayhem:
         l.flags.append("mayhem_mode(high_risk)")
+    # R2: serial-rug creator avoidance (F18-F20, F59). A creator with >=10
+    # prior launches and zero graduates is capped far below any hot threshold
+    # and flagged AVOID. Fail-open: never crashes scoring, never hides the
+    # launch (it still prints to the firehose, just never becomes a candidate).
+    if creator_hist is not None:
+        try:
+            if creator_hist.is_serial_rug(l.creator):
+                l.flags.append("serial-rug-creator(AVOID)")
+                s = min(s, SERIAL_RUG_SCORE_CAP)
+        except Exception:  # noqa: BLE001
+            pass
     return round(min(100.0, s), 1)
 
 
@@ -498,7 +543,7 @@ def scan_once(rpc: SolanaRPC, seen: set, limit: int, max_age_min: float,
             )
             launch.age_min = round((now - ev["timestamp"]) / 60.0, 1)
             enrich(launch, rpc, do_enrich)
-            launch.score = score_launch(launch)
+            launch.score = score_launch(launch, get_creator_hist())
             if passes_filters(launch, max_age_min, min_volume_usd, min_buys):
                 results.append(launch)
             else:
@@ -650,7 +695,7 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                                     float(getattr(args, "max_pair_age_min", 15.0)))
                             except Exception as e:  # noqa: BLE001
                                 logger.debug("re-enrich failed: %s", e)
-                            launch.score = score_launch(launch)
+                            launch.score = score_launch(launch, get_creator_hist())
                             if args.json:
                                 upd = dict(launch.__dict__)
                                 upd["update"] = True
@@ -680,7 +725,7 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                         await asyncio.to_thread(
                             enrich, launch, rpc, True,
                             float(getattr(args, "max_pair_age_min", 15.0)))
-                    launch.score = score_launch(launch)
+                    launch.score = score_launch(launch, get_creator_hist())
                     if not passes_filters(launch, args.max_age_min,
                                           args.min_volume_usd, args.min_buys):
                         logger.debug("filtered out %s (%s)",

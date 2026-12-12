@@ -28,7 +28,7 @@ exit sweeps). Sell-side, post-graduation, and CEX routes are separately closed.
 | Signal | Source | What it identifies |
 |---|---|---|
 | **F70** first-60s reserve dynamics | T47 | 7 cells; dead-suppression + strong-boost within the watchlist population |
-| **F58/F59** creator wallet-age × saturation | T32/T33 | established-wallet first-launch ≈3.35× grad lift (n=383, p=5.7e-4, Bonferroni-robust) |
+| **F58/F59** creator wallet-age × saturation | T32/T33 | F58 established first-launch ≈3.35× grad lift (n=383, p=5.7e-4) — **REPLICATED fresh window 3.78% (4.0×), n=423, p=4.1e-6**; F59 non-sat 10+ launchers 0/775 — **REPLICATED fresh window 0/1,314 (53 creators), P~1e-6** |
 | **F18** creator prior-launch-volume | T29/T32 | serial-creator dose-response — now shown **redundant** with F70 (F71/T53) |
 
 ## Closed ex-ante identification families
@@ -51,8 +51,12 @@ pricing (T26) · smugcalls signal (F40/F44) · early-window microstructure
 - **T52** — F70 out-of-sample replication on post-trigger mints. Watcher
   (pid 1275385) fires at n_res≥500, ~15:30–16:00 UTC 2026-12-10. Verdict =
   which of the 7 T47-flagged cells re-flag. Identification robustness only.
-- **T31-4 / T33-4** — fresh-window replication of T30b + F21/F50 and F58/F59
-  (`--since 2026-12-10T04:33:00Z`), ~2026-12-12.
+- **T33-4 (F58)** — DONE 2026-12-11: fresh-window replication of F58 CONFIRMED
+  (first-launch established 3.78%, 4.0×, n=423, p=4.1e-6). See `forward_validation_log.md`.
+- **T31-4 / T33-4 (F59)** — F59 portion DONE 2026-12-11: the non-sat 10+ launcher
+  zero-graduate cohort REPLICATED on the fresh window (0/1,314 mints, 53 creators,
+  P~1e-6). See `forward_validation_log.md`. Remaining T30b + F21/F50 replication
+  still open (needs trajectory/microstructure data, not just the wallet-age cache).
 
 ## Open (not refuted — merely underpowered)
 
