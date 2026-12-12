@@ -138,4 +138,45 @@ real 11,404-outcome dataset: the store holds 4,264 creators, **181 serial-rug** 
 0 graduates); a serial-rug launch scores 5.0 + `serial-rug-creator(AVOID)`, an identical clean
 launch scores 100.0. The scanner now avoids.
 
+## UPDATE (2026-12-12): R4 CAPTURE SHIPPED (data-pipeline half)
+
+The last open delta — launch-time holder-concentration enrichment — now has its data
+pipeline. What shipped:
+
+- **`holder_capture.py`** (new): keyless holder-distribution capture for fresh mints —
+  `getTokenSupply` (total supply), `getTokenAccountsByOwner` (creator wallet balance →
+  `dev_share`), and opportunistic `getTokenLargestAccounts` (`top10_share`, program-owned
+  accounts excluded — the bonding curve is not a holder). All calls best-effort/fail-open;
+  parsers refuse malformed payloads rather than guess.
+- **Scanner wiring:** `enrich()` gained `holder_rpc`; every pump launch now carries
+  `holder_dev_share / holder_dev_amount / holder_supply / holder_top10_share / holder_n_top`
+  (JSON output + `dev_hold=X.X%` in the human line). `record_holder_snapshot()` appends
+  one line per launch per phase (`initial` at t≈0, `reanalysis` at t≈+45 s) to
+  **`data/holder_snapshots.jsonl`** — the dataset for future concentration-signal validation.
+- **CAPTURE ONLY — no scoring change, by design.** The §4.5 thresholds (dev-buy≥50%,
+  gini≥0.8) are cross-platform (redpump-style mechanics) and unvalidated on pump.fun;
+  scoring on them would invent an edge. Any future scoring must first clear the strict-bar
+  gates (n≥30, lift >2×/<0.5×, Bonferroni-corrected binomial) on our own snapshot×outcome
+  corpus (PATTERN_INDEX §Method).
+- **RPC reality (2026-12-12):** PublicNode — the scanner's default — 403s all indexed
+  methods ("Indexed requests require a personal token"), so capture runs against a second
+  keyless RPC via `--holder-rpc` (default `api.mainnet-beta.solana.com`, where
+  getTokenSupply/getTokenAccountsByOwner verify working). getTokenLargestAccounts is
+  rate-limit-saturated on shared endpoints → opportunistic only, `null` when unavailable.
+  Free/self-serve only per AGENTS.md §8 — no token-gated or paid RPCs.
+- **Limitations (documented):** `dev_share` sees the creator wallet's direct token accounts
+  only (bot/PDA buys invisible); `top10_share` is "top-10 of the largest ≤20 non-program
+  accounts" — exact when ≥10 remain, a lower bound otherwise.
+- **Validation:** suite **373 passed** (350 + 23 new offline tests: parsers, curve
+  exclusion, fail-open contracts, snapshot writer, CLI default). Live smoke: first real
+  snapshot at `age_s=3.9` (mint 8VKpjf42…pump "OFFLINE", supply 1e15, dev_share 0.0 —
+  creator bought nothing), captured 3.9 s after launch.
+- **Resilience fix:** the watchdog daemon now guards BOTH `launch_tracker.py` and
+  `pumpfun_scanner.py` (the 2026-12-12 reboot killed the scanner and it stayed dead 41
+  min; the tracker guard already existed — same gap, same fix).
+
+**Remaining for full R4:** accumulate snapshots → join with `launch_outcomes.jsonl`
+(graduations/rugs) → test concentration→outcome relationships against the strict bar →
+only then decide whether any of it earns a scoring role.
+
 Read-only w.r.t. market data. No orders.

@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Optional
 
 from creator_history import CreatorHistory
+import holder_capture
 
 logger = logging.getLogger("pumpfun_scanner")
 
@@ -88,6 +89,14 @@ SEEN_CAP = 5000
 CREATOR_HIST_FILE = Path("data/creator_history.json")
 OUTCOMES_FILE = Path("data/launch_outcomes.jsonl")
 SERIAL_RUG_SCORE_CAP = 5.0
+# R4 (capture only): launch-time holder-distribution snapshots → research JSONL.
+# No scoring impact yet — §4.5 thresholds are cross-platform and unvalidated on
+# pump.fun; scoring waits for strict-bar validation on our own corpus
+# (see holder_capture.py docstring + research/research_to_scanner_gap.md).
+HOLDER_SNAPSHOT_FILE = Path("data/holder_snapshots.jsonl")
+# PublicNode 403s indexed methods since 2026-12-12 ("personal token required");
+# holder capture needs a keyless RPC where indexed methods still work.
+DEFAULT_HOLDER_RPC = "https://api.mainnet-beta.solana.com"
 
 _CREATOR_HIST: "CreatorHistory | None" = None
 
@@ -255,6 +264,14 @@ class Launch:
     tokenized_stock: bool = False  # xStock/tokenized-equity launches (not memecoins)
     existing_token: bool = False   # DEX pair predates detection (not a fresh launch)
     pair_age_min: float = 0.0      # DEX pair age in minutes when flagged existing
+    # R4 holder-capture fields (CAPTURE ONLY — no scoring impact yet; see
+    # holder_capture.py docstring). All None when the holder RPC is unavailable
+    # or the call failed (fail-open, never blocks or hides a launch).
+    holder_dev_share: Optional[float] = None    # creator wallet share of supply
+    holder_dev_amount: Optional[int] = None     # creator raw token balance
+    holder_supply: Optional[int] = None         # total supply, raw units
+    holder_top10_share: Optional[float] = None  # top-10 non-program share
+    holder_n_top: Optional[int] = None          # non-program accounts seen (<=20)
 
 
 def portal_event_to_launch(msg: object) -> Optional[Launch]:
@@ -450,7 +467,8 @@ def dexscreener_pair(mint: str) -> Optional[dict]:
 
 
 def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True,
-           max_pair_age_min: float = 15.0) -> Launch:
+           max_pair_age_min: float = 15.0,
+           holder_rpc: Optional[str] = None) -> Launch:
     """Attach market data + safety flags. Never raises."""
     if not do_enrich:
         return launch
@@ -486,7 +504,62 @@ def enrich(launch: Launch, rpc: SolanaRPC, do_enrich: bool = True,
             launch.freeze_authority_renounced = auth["freeze_authority"] is None
     except (TypeError, IndexError):
         pass
+    # R4 holder capture (best-effort, pump mints only, never raises). Runs
+    # against a separate keyless RPC because PublicNode 403s indexed methods.
+    if holder_rpc and is_pump_mint(launch.mint):
+        try:
+            stats = holder_capture.capture_holder_distribution(
+                holder_rpc, launch.mint, launch.creator)
+            if stats:
+                launch.holder_supply = stats.get("supply")
+                launch.holder_dev_amount = stats.get("dev_amount")
+                launch.holder_dev_share = stats.get("dev_share")
+                launch.holder_top10_share = stats.get("top10_share")
+                launch.holder_n_top = stats.get("n_top")
+        except Exception as e:  # noqa: BLE001 — capture must never break scanning
+            logger.debug("holder capture failed for %s: %s",
+                         launch.mint[:8], e)
     return launch
+
+
+def record_holder_snapshot(launch: Launch, phase: str,
+                           path: Path | None = None) -> bool:
+    """Append one holder-distribution snapshot line to the research JSONL.
+
+    ``phase`` is "initial" (t≈0, at detection) or "reanalysis" (t≈+45 s, after
+    first trades land). Capture-only: this file is the dataset for the future
+    strict-bar validation of concentration signals — it never feeds scoring.
+    Skips (returns False) when no holder data was captured, so the dataset
+    stays clean. Fail-open: returns False (and logs) instead of raising.
+    """
+    if all(getattr(launch, f, None) is None for f in
+           ("holder_supply", "holder_dev_share", "holder_top10_share")):
+        return False
+    path = path if path is not None else HOLDER_SNAPSHOT_FILE
+    try:
+        rec = {
+            "ts": round(time.time(), 3),
+            "phase": phase,
+            "mint": launch.mint,
+            "name": launch.name,
+            "symbol": launch.symbol,
+            "creator": launch.creator,
+            "age_s": round(max(0.0, time.time() - launch.timestamp), 1),
+            "score": launch.score,
+            "flags": list(launch.flags),
+            "supply": launch.holder_supply,
+            "dev_amount": launch.holder_dev_amount,
+            "dev_share": launch.holder_dev_share,
+            "top10_share": launch.holder_top10_share,
+            "n_top": launch.holder_n_top,
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+        return True
+    except OSError as e:
+        logger.warning("holder snapshot write failed: %s", e)
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -512,7 +585,8 @@ def save_seen(seen: set, path: Path | None = None) -> None:
 
 def scan_once(rpc: SolanaRPC, seen: set, limit: int, max_age_min: float,
               min_volume_usd: float, min_buys: int, do_enrich: bool,
-              program: str = PUMP_PROGRAM) -> list[Launch]:
+              program: str = PUMP_PROGRAM,
+              holder_rpc: Optional[str] = None) -> list[Launch]:
     """One detection cycle. Returns launches that passed filters."""
     sigs = rpc.call("getSignaturesForAddress", [program, {"limit": limit}]) or []
     results: list[Launch] = []
@@ -542,8 +616,9 @@ def scan_once(rpc: SolanaRPC, seen: set, limit: int, max_age_min: float,
                 signature=sig,
             )
             launch.age_min = round((now - ev["timestamp"]) / 60.0, 1)
-            enrich(launch, rpc, do_enrich)
+            enrich(launch, rpc, do_enrich, holder_rpc=holder_rpc)
             launch.score = score_launch(launch, get_creator_hist())
+            record_holder_snapshot(launch, "initial")
             if passes_filters(launch, max_age_min, min_volume_usd, min_buys):
                 results.append(launch)
             else:
@@ -569,11 +644,14 @@ def format_launch(l: Launch) -> str:
     portal = ""
     if l.market_cap_sol > 0:
         portal = f" mcap={l.market_cap_sol:.1f}SOL dev={l.sol_amount:.2f}SOL"
+    hold = ""
+    if l.holder_dev_share is not None:
+        hold = f" dev_hold={l.holder_dev_share * 100:.1f}%"
     return (f"[{l.score:5.1f}] {l.symbol:<12} {l.name[:24]:<24} "
             f"age={l.age_min:>6.1f}m price=${l.price_usd or 0:.10f} "
             f"vol24h=${l.volume_usd:,.0f} buys={l.buys} sells={l.sells} "
             f"liq=${l.liquidity_usd:,.0f} {grad} {' '.join(safety) or 'safety:?'}"
-            f"{portal} {l.mint} https://dexscreener.com/solana/{l.mint}")
+            f"{portal}{hold} {l.mint} https://dexscreener.com/solana/{l.mint}")
 
 
 def record_hot(launch: Launch, line: str, args,
@@ -692,10 +770,12 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                             try:
                                 await asyncio.to_thread(
                                     enrich, launch, rpc, True,
-                                    float(getattr(args, "max_pair_age_min", 15.0)))
+                                    float(getattr(args, "max_pair_age_min", 15.0)),
+                                    getattr(args, "holder_rpc", None))
                             except Exception as e:  # noqa: BLE001
                                 logger.debug("re-enrich failed: %s", e)
                             launch.score = score_launch(launch, get_creator_hist())
+                            record_holder_snapshot(launch, "reanalysis")
                             if args.json:
                                 upd = dict(launch.__dict__)
                                 upd["update"] = True
@@ -724,8 +804,10 @@ async def portal_stream(args, rpc: SolanaRPC, seen: set) -> None:
                     if args.enrich:
                         await asyncio.to_thread(
                             enrich, launch, rpc, True,
-                            float(getattr(args, "max_pair_age_min", 15.0)))
+                            float(getattr(args, "max_pair_age_min", 15.0)),
+                            getattr(args, "holder_rpc", None))
                     launch.score = score_launch(launch, get_creator_hist())
+                    record_holder_snapshot(launch, "initial")
                     if not passes_filters(launch, args.max_age_min,
                                           args.min_volume_usd, args.min_buys):
                         logger.debug("filtered out %s (%s)",
@@ -760,7 +842,8 @@ def run_poll_loop(args) -> None:
         try:
             launches = scan_once(rpc, seen, args.limit, args.max_age_min,
                                  args.min_volume_usd, args.min_buys,
-                                 args.enrich)
+                                 args.enrich,
+                                 holder_rpc=getattr(args, "holder_rpc", None))
             if launches:
                 save_seen(seen)
                 for l in sorted(launches, key=lambda x: -x.score):
@@ -792,6 +875,11 @@ def main(argv=None) -> int:
     p.add_argument("--rpc", default=DEFAULT_RPC,
                    help="Solana JSON-RPC URL (default: PublicNode; used for "
                         "enrichment, and as the feed in --source rpc mode)")
+    p.add_argument("--holder-rpc", default=DEFAULT_HOLDER_RPC,
+                   help="keyless RPC for holder-distribution capture "
+                        "(getTokenSupply/getTokenAccountsByOwner/"
+                        "getTokenLargestAccounts — indexed methods the default "
+                        "RPC 403s since 2026-12-12)")
     p.add_argument("--max-pair-age-min", type=float, default=15.0,
                    help="DEX pairs older than this (minutes) mark the launch "
                         "EXISTING — firehose only, never a fresh-launch "
