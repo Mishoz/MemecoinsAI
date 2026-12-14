@@ -1,0 +1,75 @@
+# Backtest v2 Results — Verified Numbers on Real OHLCV (2026-12-14)
+
+## Why v2 exists
+
+Every v1 number was suspect: returns below −100%, drawdowns of 227,095%,
+a +68.27% BTC figure that never reproduced at 50% position sizing, and
+CoinGecko 429s blocking every multi-symbol run. Root causes:
+
+1. **Data:** CoinGecko market_chart gave price-only series; v1 fabricated
+   highs as `close*1.02`, which broke Donchian structurally (upper band
+   never reachable) and made intrabar SL/TP checks meaningless.
+2. **Accounting:** fixed-stake memecoin sim could go −$22.7M from $10,000;
+   open positions never marked to market; MA-crossover never closed trades.
+3. **Rate limits:** no cache; every ETH leg 429'd.
+
+## Fixes in v2
+
+- `data_layer.py`: real OHLCV from Binance public klines (no API key,
+  free tier per §8), 12h disk cache, 1000 daily bars per symbol
+  (2024-03-20 → 2026-12-14; BTC last close 46,946.64).
+- `backtest_v2.py`: signals at bar close, execution at NEXT bar open
+  (no lookahead); fees 0.1%/side + slippage 0.05%/side; mark-to-market
+  equity; long-only bounded P&L; 60/40 in-sample/out-of-sample split.
+
+## Honest 365-day numbers (fees included, full position)
+
+| Symbol | Buy&hold | volmom 5% | volmom 7% | Donchian 20/10 |
+|---|---|---|---|---|
+| BTC | −2.2% | **+6.0%** (OOS +13.5%) | +0.6% | −10.3% (OOS +5.2%) |
+| ETH | −7.3% | −1.0% (OOS +10.9%) | +1.3% | −26.3% (OOS −8.5%) |
+| SOL | −9.7% | **+11.6%** (OOS +16.8%) | **+14.2%** (OOS +16.8%, DD 4.4%) | −7.8% (OOS +16.4%) |
+
+The v1 "+68.27% BTC" was inflated ~11x. Real edge: single digits to low
+teens per year, after costs.
+
+## Robustness grid (27 configs × 3 symbols × 3 windows = 243 runs)
+
+Grid: momentum threshold {3,5,7}% × volume multiplier {1.2,1.5,2.0} ×
+SL/TP {2/8, 3/10, 5/15}%, windows 180/365/730 days.
+
+- 83% of runs positive in-sample; **61% positive out-of-sample**
+- Median OOS **+5.5%**, mean OOS **+9.5%**, stdev 11.5%
+- OOS information ratio (mean/stdev) **0.83**
+- No single config positive in ALL runs → parameter-sensitive family,
+  not one magic point
+- Per-symbol median OOS: **SOL +19.7%** (mean +17.1%), BTC +5.3%,
+  ETH +1.6%
+- Bear-market year (all three buy&hold negative): strategy still positive
+  on 61% of OOS runs — it exits to cash and re-enters on spikes
+
+## 4-hour falsification (81 runs, ~166 days)
+
+Same grid on 4h bars: median IS −1.5%, **median OOS −8.7%, 0% of runs
+beat flat**, info ratio −1.42. The edge is DAILY-specific. Consistent
+with capturing slow regime shifts, not fast noise; also means no
+intraday variant of this signal exists at these parameters.
+
+## Donchian verdict
+
+With real OHLC, 20/10 breakout is negative in-sample on all three symbols
+(−10.3%/−26.3%/−7.8%) with OOS mixed (BTC/SOL positive, ETH negative).
+The web lead (ETH +37.7% OOS, Sharpe 0.96) does NOT reproduce at these
+parameters on 2024–2026 data. Not adopted.
+
+## Status: first VERIFIED offensive candidate
+
+Volume-confirmed daily momentum is the first candidate to survive:
+real data, no lookahead, fees, slippage, OOS split, family-level
+robustness check. Expected value ≈ +5–10%/year after costs, IR ~0.8,
+best on SOL. Caveats: single regime (2024–2026), three symbols,
+61% OOS hit rate means ~4 of 10 configurations lose money — the
+equal-weight ensemble (not cherry-picking) is the honest deployment.
+
+Next testable steps: walk-forward parameter selection, 1D signal on
+more symbols, and combining with the launch-side F21 buckets.
