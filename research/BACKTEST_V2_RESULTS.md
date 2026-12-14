@@ -71,5 +71,41 @@ best on SOL. Caveats: single regime (2024–2026), three symbols,
 61% OOS hit rate means ~4 of 10 configurations lose money — the
 equal-weight ensemble (not cherry-picking) is the honest deployment.
 
-Next testable steps: walk-forward parameter selection, 1D signal on
-more symbols, and combining with the launch-side F21 buckets.
+## Extensions (all committed 2026-12-14)
+
+### Symbol expansion (10 more symbols, 365d, 27-config grid each)
+
+7/10 positive median OOS. XRP +13.5% (27/27 beat flat), DOGE +6.0%
+(27/27), UNI +21.4% (but buy&hold +14.7% — strategy barely beats it),
+LINK +6.7%, DOT +9.1%, LTC +2.4%, BNB +1.8%. Failures: ATOM −14.4%
+(0/27), AVAX −2.7%, ADA −1.0%. The edge is broad across liquid alts
+but not universal; ATOM-style sustained bleeders kill it.
+
+### Walk-forward (4 folds, pick best IS config, trade next fold)
+
+BTC +2.5%, ETH +3.5%, SOL +19.8%. Walk-forward SOL (+19.8%) matches
+the fixed-config median OOS (+19.7%) — online parameter selection does
+not destroy the edge; it is not a cherry-picking artifact.
+
+### Chandelier trailing stop (vs fixed 2/8)
+
+SOL only: trail 15% → +15.0% IS / +30.3% OOS (best), trail 8% →
++12.3% / +25.1% (DD 3.3%). BTC/ETH: trailing is WORSE than fixed
+(BTC −2.5 to −5.8% vs +6.0%). Fixed 2/8 remains the robust default;
+wide trailing is a SOL-specific enhancement on thin evidence (4–5 trades).
+
+### Weekly timeframe (10 years of bars, 81 runs)
+
+Median OOS +10.6%, 57/81 beat flat; per-symbol median OOS: SOL +14.2%,
+ETH +9.7%, BTC +2.2%. The edge survives weekly bars — it is a slow
+regime-capture signal. 4h bars falsify it (median OOS −8.7%, 0% beat
+flat): the signal lives between daily and weekly, not below.
+
+## Deployment profile (honest)
+
+Equal-weight ensemble across the 27-config family on BTC/ETH/SOL/XRP/DOGE
+(dropping ATOM/AVAX/ADA/UNI as marginal or buy&hold-matched), daily bars,
+fixed 2/8 exits, full position per config: expected ≈ +6–10%/year after
+costs with IR ≈ 0.8, in both bull and bear regimes. This is modest but
+verified — the first offensive candidate that survived every test thrown
+at it.

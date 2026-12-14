@@ -58,15 +58,19 @@ def atr(bars, n=14):
 
 
 # ---------- generic engine ----------
-def run_engine(bars, signals, position_pct=1.0, oos_start=None):
+def run_engine(bars, signals, position_pct=1.0, oos_start=None,
+               trail_pct=None):
     """signals: dict bar_index -> 'BUY'/'SELL' (decided at that bar's close,
-    executed at next bar's open). SL/TP handled inside via exit levels."""
+    executed at next bar's open). SL/TP handled inside via exit levels.
+    trail_pct: if set, replaces fixed SL with a chandelier trailing stop
+    at trail_pct below the highest high since entry (checked intrabar)."""
     cash = INITIAL
     qty = 0.0
     entry_price = 0.0
     entry_fee = 0.0
     sl = None
     tp = None
+    highest = 0.0
     trades = []
     equity = []
     peak = INITIAL
@@ -77,8 +81,12 @@ def run_engine(bars, signals, position_pct=1.0, oos_start=None):
         bar = bars[i]
         o, h, l, c = bar["o"], bar["h"], bar["l"], bar["c"]
 
-        # 1) manage open position: check SL/TP intrabar (worst case: SL first)
+        # 1) manage open position: trailing stop ratchet + SL/TP intrabar
         if qty > 0:
+            if trail_pct is not None:
+                highest = max(highest, h)
+                trail_stop = highest * (1 - trail_pct)
+                sl = max(sl, trail_stop) if sl is not None else trail_stop
             exit_price = None
             if sl is not None and l <= sl:
                 exit_price = sl
@@ -94,6 +102,7 @@ def run_engine(bars, signals, position_pct=1.0, oos_start=None):
                                "ret": pnl / (qty * entry_price + entry_fee)})
                 qty = 0.0
                 sl = tp = None
+                highest = 0.0
 
         # 2) execute signal from PREVIOUS bar's close at THIS bar's open
         if i > 0 and signals.get(i - 1) in ("BUY", "SELL"):
@@ -106,8 +115,11 @@ def run_engine(bars, signals, position_pct=1.0, oos_start=None):
                 cash -= spend
                 entry_price = px
                 entry_fee = fee
+                highest = px
                 sl = SL_LEVELS.get("sl")
                 tp = SL_LEVELS.get("tp")
+                if trail_pct is not None:
+                    sl = None  # trailing stop initializes on next bar
                 if sl and entry_price:
                     sl = entry_price * (1 - sl)
                 if tp and entry_price:
@@ -121,6 +133,7 @@ def run_engine(bars, signals, position_pct=1.0, oos_start=None):
                                "ret": pnl / (qty * entry_price + entry_fee)})
                 qty = 0.0
                 sl = tp = None
+                highest = 0.0
 
         eq = cash + qty * c
         equity.append(eq)
