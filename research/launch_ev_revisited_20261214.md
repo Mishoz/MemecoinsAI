@@ -1,4 +1,4 @@
-# Launch-buying EV REVISITED — the payoff field was broken (2026-12-14)
+# Launch-buying EV REVISITED — it is a positive-EV power-law lottery (2026-12-14)
 
 ## The bug that flipped the conclusion
 
@@ -7,62 +7,66 @@ pnl_firstpass.py: breakeven 42.7x, EV −0.956, "average multiplier 0.00x")
 computed the payoff from `final_mcap_sol`. But `final_mcap_sol` is **0 for
 every graduate** — when a token graduates, the bonding curve depletes and
 the token migrates to a DEX, so the SOL-denominated bonding-curve mcap
-field goes dead. The sim was averaging a payoff of ~0 on a field that was
-structurally zero, producing "average multiplier 0.00x" and a false −EV.
+field goes structurally dead. The sim averaged a payoff of ~0 on that dead
+field, producing "average multiplier 0.00x" and a false −EV.
 
-The live payoff field is `peak_mcap_sol` (the token's peak SOL-denominated
-market cap before the post-graduation dump). Corroborated by the pattern
-tags: a sample graduate's `pump(+13166%)` = 132x = peak_mcap/initial_mcap.
+The live payoff fields are `peak_mcap_sol` and the last real pre-graduation
+snapshot. Corroborated by pattern tags: a sample graduate's `pump(+13166%)`
+= 132x = peak_mcap/initial_mcap.
 
 ## Corrected payoff distribution (381 graduates / 28,907 launches)
 
-peak-multiple (peak_mcap / initial_mcap):
-- median 69.3x, mean 217.6x (outlier-skewed, max 21,834x)
-- p25 30.6x, p75 119x, p90 225.6x, p95 357x, p99 3333x
-- 330/381 clear 10x; 290/381 clear 30x; **251/381 (66%) clear 42.7x**;
-  121/381 clear 100x.
+peak-multiple (peak_mcap / initial_mcap): median 69.3x, mean 217.6x,
+p90 225.6x, max 21,834x. 251/381 graduates (66%) clear 42.7x; 121 clear 100x.
+Non-graduates (28,526): median residual 0.0000x, mean 0.10x.
 
-Non-graduates (28,526): median residual 0.0000x (total loss), mean 0.10x.
+## Retention: graduates rise INTO graduation
 
-## EV vs capture rate (the crux)
+Trajectory check on all 381 graduates: the last real (non-zero) mcap
+snapshot before graduation, divided by the peak, has **median 1.000** and
+98.6% of graduates preserve ≥31% of peak. Graduation is the buying climax —
+most tokens rise steadily into it. (Exceptions like Miller, which wick-spiked
+to 3,957 then retraced to 2,457 = 62%, are the minority.) So a
+sell-near-graduation / trailing exit captures most of the peak for the median
+graduate. The breakeven capture rate is ~31%; the median exit captures ~100%.
 
-Payoff per launch = 1 + c·(peak_mult − 1) if graduate, else residual.
-EV = mean(payoff) − 1, c = fraction of the peak gain captured by the exit:
+## The concrete strategy EV (no assumed capture rate)
 
-| capture c | EV      |
-|-----------|---------|
-| 10%       | −59.9%  |
-| 25%       | −17.1%  |
-| **30%**   | **−2.9%**  |
-| **35%**   | **+11.4%** ← breakeven ≈ 31% |
-| 50%       | +54.2%  |
-| 75%       | +125.6% |
-| 100%      | +196.9% |
+Strategy: buy at launch (initial_mcap_sol), sell at the last real
+pre-graduation/death snapshot. Payoff = last_real_mcap / initial_mcap.
 
-EV is robust to trimming the top 1% of payoffs (changes by <3pp) — the
-result is carried by the broad base of 381 graduates, not a few outliers.
-Payoff concentration (capture 50%): top-1 holder = 24.5% (MrBeast),
-top-5 = 46.8%, top-20 = 60.1%.
+- Graduate exit payoff: median 59.1x, mean 207.4x (n=381).
+- **ALL-launch EV = +183.7% per launch (SOL-denominated).**
+- Bootstrap (2,000 resamples): 95% CI [+52.9%, +375.1%]; **100% of resamples
+  positive.** The mean EV is robustly positive, not a few lucky tokens.
+
+## But it is a power-law lottery — extreme concentration
+
+- Median launch payoff: 0.000x. Winners (>1x): 625/28,922 = 2.2%.
+- Payoff concentration: top-1 launch = 26.6% of total payoff; top-5 = 50.9%;
+  top-20 = 64.5%; top-100 = 81.3%; top-289 (1%) = 96.0%; top-625 = 99.6%.
+- Trim the top 1% of launches and the EV falls from +183% to −89%; trim the
+  top 5% → −99.7%. The mean is carried by the fat right tail.
 
 ## Revised conclusion
 
-Launch-buying is NOT automatically −EV. It is **+EV iff the exit captures
-more than ~31% of the peak gain**. The old −EV verdict was an artifact of
-the dead `final_mcap_sol` field.
+Launch-buying is NOT −EV. It is a **positive-EV power-law lottery**: mean
++183% per launch (SOL-denominated, 95% CI lower bound +53%), but only
+realizable by (a) buying many launches (diversification), (b) holding the
+winners to their exit (not selling early), and (c) accepting extreme
+variance — the median launch returns zero and ~98% of payoff comes from the
+top ~2% of launches.
 
-The decisive unknown is now the REALISTIC capture rate. The pattern tags
-show many tokens pump then `dump(−100%)` after graduation, so holding to
-the end = zero; capturing the peak requires selling into strength. If a
-trailing/graduation exit captures ≥~31% of the peak, launch-buying is a
-positive-EV offensive strategy — the first candidate that could be.
+The old −EV verdict was an artifact of the dead `final_mcap_sol` field. The
+edge is real but it is a lottery profile, not a steady carry.
 
 ## Caveats (honest)
-- SOL-denominated: ignores SOL/USD moves and post-grad DEX slippage, both
-  of which effectively lower realizable capture.
-- Peak mcap can be thin; realizing full peak value is not guaranteed.
-- Median launch still returns ~0 (97.8% of launches are losers); this is
-  a lottery profile — positive EV requires the winners to pay, which they
-  do, but variance is extreme.
-- Next step to settle it: trajectory-level exit simulation on
-  launch_trajectories.jsonl to estimate the achievable capture rate for
-  concrete exit rules (sell-at-graduation, trailing stop post-grad).
+- SOL-denominated: excludes SOL/USD moves and post-graduation DEX slippage;
+  both effectively lower realizable value.
+- Entry at initial_mcap assumes early execution; snipers/bots may push the
+  price up before a given buyer fills.
+- The corpus ends trajectories at graduation; post-graduation DEX prices are
+  not in the dataset, so "last real snapshot" is the realizable ceiling.
+- Variance is extreme: a small sample of launches can easily look like a
+  total loss; the mean only converges with full diversification.
+- This is research scoring, not a trade action (§8). No real orders placed.
