@@ -101,6 +101,42 @@ ETH +9.7%, BTC +2.2%. The edge survives weekly bars — it is a slow
 regime-capture signal. 4h bars falsify it (median OOS −8.7%, 0% beat
 flat): the signal lives between daily and weekly, not below.
 
+## Cross-sectional momentum (negative result, 2026-12-14)
+
+Tested the "rank assets by recent gain, hold the top-N leaders" family
+(xsec_momentum.py, 5 assets BTC/ETH/SOL/XRP/DOGE, weekly rebalance,
+top-1/2/3, rebal 5/7/14d) on the same 365d window:
+- ALL configs lose: −56% to −72% total, OOS −31% to −46%.
+- Equal-weight buy&hold benchmark: −54.8%.
+- Cross-sectional momentum is WORSE than buy&hold in this window.
+
+Why: the 365d window (2025-12 → 2026-12) is a bear market. Cross-sectional
+rank-and-hold is ALWAYS invested, so it captures the full drawdown and the
+leaders rotate (buy high, sell low on rotation). The per-asset volmom edge
+beats buy&hold precisely because it stays FLAT in cash most of the time and
+only participates on volume-confirmed momentum bursts.
+
+Key insight: the offense comes from SELECTIVE participation (the option to
+stay flat), not from always being in the market. Always-invested variants
+(cross-sectional, buy&hold) cannot escape the bear. This closes the
+structural-variant search: per-asset selective volmom is the only verified
+edge; cross-sectional, funding-carry (defensive), and vol-targeting are
+all negative or non-improving.
+
+## Vol-target sizing (negative result, 2026-12-14)
+
+Added optional vol_target to run_engine (scale position down when realized
+ann. vol > target; never lever up). Tested vt=30/40/50% vs full position
+on the median config, 365d:
+- BTC: vt=40% marginally better (OOS +13.9% vs +13.5%, DD 1.9% vs 2.2%).
+- ETH: vt clearly WORSE (OOS +4.2-6.9% vs +10.9%) — vol targeting
+  underweights the high-vol bursts where ETH's wins concentrate.
+- SOL: vt=50% marginally better (OOS +17.8% vs +16.8%).
+Verdict: NOT a robust improvement. The edge lives in high-volatility
+regimes; scaling down by vol cuts into the winning trades. Full position
+(per sleeve) stays the default; vol_target left in the engine as an
+optional parameter only.
+
 ## Deployment profile (honest)
 
 Equal-weight ensemble across the 27-config family on BTC/ETH/SOL/XRP/DOGE

@@ -130,3 +130,15 @@ research/PATTERN_INDEX.md section 1. Claims only on gate-clearing runs.
 - strat sol>=50: dev>5% 105/198 (53.0%) | dev<=5% 69/170 (40.6%)
 - strat sol<50: dev>5% 3/1759 (0.2%) | dev<=5% 6/8215 (0.1%)
 - VERDICT: survivor(s): C1 (0,1%], C3 >5%
+
+## Run 2026-12-14T11:53:43+0200
+
+- joined 11421 mints (pending 511), 193 graduates, base 1.69%
+- median dev_share: graduated 0.0995 vs not 0.00179
+- C0 dev_share==0: n=2570 k=39 rate=1.518% lift=0.898x p_corr=1.0 -> no
+- C1 (0,1%]: n=4500 k=7 rate=0.156% lift=0.092x p_corr=0.0 -> survivor
+- C2 (1%,5%]: n=2100 k=35 rate=1.667% lift=0.986x p_corr=1.0 -> no
+- C3 >5%: n=2251 k=112 rate=4.976% lift=2.944x p_corr=0.0 -> survivor
+- strat sol>=50: dev>5% 109/214 (50.9%) | dev<=5% 75/184 (40.8%)
+- strat sol<50: dev>5% 3/2037 (0.1%) | dev<=5% 6/8986 (0.1%)
+- VERDICT: survivor(s): C1 (0,1%], C3 >5%

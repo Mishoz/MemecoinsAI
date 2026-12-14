@@ -13,7 +13,11 @@ BASE = "https://api.binance.com/api/v3/klines"
 UA = {"User-Agent": "Mozilla/5.0 (paper-trading research)"}
 CACHE_TTL_SEC = 12 * 3600  # refresh daily data every 12h
 
-SYMBOLS = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT"}
+SYMBOLS = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT",
+           "XRP": "XRPUSDT", "DOGE": "DOGEUSDT", "ADA": "ADAUSDT",
+           "AVAX": "AVAXUSDT", "LINK": "LINKUSDT", "BNB": "BNBUSDT",
+           "DOT": "DOTUSDT", "LTC": "LTCUSDT", "ATOM": "ATOMUSDT",
+           "UNI": "UNIUSDT"}
 
 
 def fetch_klines(symbol, interval="1d", limit=1000):

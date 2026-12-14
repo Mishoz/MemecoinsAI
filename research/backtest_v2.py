@@ -59,11 +59,13 @@ def atr(bars, n=14):
 
 # ---------- generic engine ----------
 def run_engine(bars, signals, position_pct=1.0, oos_start=None,
-               trail_pct=None):
+               trail_pct=None, vol_target=None, vol_lookback=20):
     """signals: dict bar_index -> 'BUY'/'SELL' (decided at that bar's close,
     executed at next bar's open). SL/TP handled inside via exit levels.
     trail_pct: if set, replaces fixed SL with a chandelier trailing stop
-    at trail_pct below the highest high since entry (checked intrabar)."""
+    at trail_pct below the highest high since entry (checked intrabar).
+    vol_target: if set, scale position down when realized ann. vol exceeds
+    the target (pct = min(position_pct, vol_target/ann_vol); never levers up)."""
     cash = INITIAL
     qty = 0.0
     entry_price = 0.0
@@ -109,7 +111,17 @@ def run_engine(bars, signals, position_pct=1.0, oos_start=None,
             sig = signals[i - 1]
             px = o * (1 + SLIP) if sig == "BUY" else o * (1 - SLIP)
             if sig == "BUY" and qty == 0 and cash > 0:
-                spend = cash * position_pct
+                pct = position_pct
+                if vol_target is not None and i >= vol_lookback:
+                    import math
+                    rets = [math.log(bars[j]["c"] / bars[j - 1]["c"])
+                            for j in range(i - vol_lookback, i)]
+                    mu = sum(rets) / len(rets)
+                    var = sum((r - mu) ** 2 for r in rets) / (len(rets) - 1)
+                    ann_vol = math.sqrt(var) * math.sqrt(365)
+                    if ann_vol > 0:
+                        pct = min(position_pct, vol_target / ann_vol)
+                spend = cash * pct
                 fee = spend * FEE
                 qty = (spend - fee) / px
                 cash -= spend
