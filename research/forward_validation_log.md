@@ -137,3 +137,36 @@ Full tables: data/f21_f50_replicate_out.txt.
 
 ## 2026-12-12 18:59 UTC — daemon forward-validation (since=all)
 - resolved=15580 analyzed=15381 | active n=4077 dd50=92.4% dd90=83.3% grad=4.1% | all grad=1.1% dead=67.4% | curve0>0.7 n=333 grad=95 (28.5%) dd90=68.2%
+
+## 2026-12-12 20:20 UTC — daemon forward-validation (since=all)
+- resolved=15943 analyzed=15743 | active n=4190 dd50=92.4% dd90=83.4% grad=4.3% | all grad=1.1% dead=67.3% | curve0>0.7 n=337 grad=97 (28.8%) dd90=68.2%
+
+## 2026-12-13 00:20 UTC — daemon forward-validation (since=all)
+- resolved=17507 analyzed=17282 | active n=4664 dd50=92.8% dd90=84.3% grad=4.7% | all grad=1.3% dead=66.9% | curve0>0.7 n=378 grad=110 (29.1%) dd90=70.9%
+
+## 2026-12-13 04:20 UTC — daemon forward-validation (since=all)
+- resolved=18674 analyzed=18448 | active n=5064 dd50=93.1% dd90=84.8% grad=4.7% | all grad=1.3% dead=66.5% | curve0>0.7 n=413 grad=118 (28.6%) dd90=71.9%
+
+## 2026-12-13 08:20 UTC — daemon forward-validation (since=all)
+- resolved=19371 analyzed=19145 | active n=5312 dd50=93.2% dd90=85.1% grad=4.6% | all grad=1.3% dead=66.2% | curve0>0.7 n=427 grad=120 (28.1%) dd90=71.7%
+
+## 2026-12-13 10:37 UTC — daemon forward-validation (since=all)
+- resolved=19820 analyzed=19594 | active n=5451 dd50=93.3% dd90=85.1% grad=4.5% | all grad=1.3% dead=66.0% | curve0>0.7 n=429 grad=120 (28.0%) dd90=71.3%
+
+## 2026-12-13 12:20 UTC — daemon forward-validation (since=all)
+- resolved=20170 analyzed=19944 | active n=5579 dd50=93.2% dd90=85.1% grad=4.5% | all grad=1.3% dead=65.8% | curve0>0.7 n=432 grad=120 (27.8%) dd90=71.3%
+
+## 2026-12-13 15:53 UTC — daemon forward-validation (since=all)
+- resolved=21379 analyzed=21150 | active n=5844 dd50=93.2% dd90=85.0% grad=4.5% | all grad=1.2% dead=66.3% | curve0>0.7 n=440 grad=120 (27.3%) dd90=71.1%
+
+## 2026-12-13 19:54 UTC — daemon forward-validation (since=all)
+- resolved=22543 analyzed=22312 | active n=6221 dd50=93.3% dd90=85.1% grad=4.6% | all grad=1.3% dead=66.0% | curve0>0.7 n=458 grad=124 (27.1%) dd90=71.2%
+
+## 2026-12-13 23:54 UTC — daemon forward-validation (since=all)
+- resolved=24654 analyzed=24419 | active n=6836 dd50=93.6% dd90=85.8% grad=4.7% | all grad=1.3% dead=65.8% | curve0>0.7 n=493 grad=135 (27.4%) dd90=72.2%
+
+## 2026-12-14 03:54 UTC — daemon forward-validation (since=all)
+- resolved=25995 analyzed=25741 | active n=7259 dd50=93.7% dd90=86.0% grad=4.7% | all grad=1.3% dead=65.6% | curve0>0.7 n=537 grad=143 (26.6%) dd90=72.6%
+
+## 2026-12-14 07:54 UTC — daemon forward-validation (since=all)
+- resolved=26746 analyzed=26489 | active n=7514 dd50=93.7% dd90=86.0% grad=4.6% | all grad=1.3% dead=65.4% | curve0>0.7 n=550 grad=144 (26.2%) dd90=71.8%
