@@ -51,7 +51,7 @@ def fetch_announcements(max_pages=20):
     return out
 
 
-def first_candles(ticker, n=100):
+def first_candles(ticker, n=200):
     """Earliest 1h candles for TICKERUSDT (listing-start anchored)."""
     for quote in ("USDT", "USD", "FDUSD", "BTC"):
         sym = ticker + quote
@@ -66,9 +66,10 @@ def first_candles(ticker, n=100):
 
 
 def main():
-    anns = fetch_announcements()
+    anns = fetch_announcements(max_pages=60)
     print("genuine new-listing announcements:", len(anns))
     results = []
+    skipped_anchor = 0
     for a in anns:
         sym, kl = first_candles(a["ticker"])
         if not kl or len(kl) < 5:
@@ -77,9 +78,20 @@ def main():
         open0 = float(kl[0][1])
         if open0 <= 0:
             continue
+        # ANCHOR GUARD: kl[0] must be the actual listing candle, i.e. its
+        # timestamp must sit in a sane window around the announcement. If the
+        # kline history is truncated (old listing) or kl[0] predates the
+        # announcement (delist/relist), we are NOT anchored to the listing.
+        ann_ts = a.get("ann_ts")
+        list_ts = kl[0][0]
+        if ann_ts:
+            gap_days = (list_ts - ann_ts) / 86400000.0
+            if gap_days < -7 or gap_days > 90:
+                skipped_anchor += 1
+                continue
         row = {"ticker": a["ticker"], "symbol": sym, "name": a["name"],
                "ann_ts": a["ann_ts"],
-               "list_ts": kl[0][0],
+               "list_ts": list_ts,
                "list_open": open0}
         # returns at horizons (close of the candle at/after horizon)
         for h in (1, 4, 24, 72):
@@ -112,6 +124,8 @@ def main():
             ("%+.1f%%" % (100*pk)) if pk is not None else "n/a"))
 
     # persist (dedup by ticker, keep latest)
+    if skipped_anchor:
+        print("  anchor-skipped (truncated history / relist):", skipped_anchor)
     existing = {}
     if os.path.exists(OUT):
         for l in open(OUT):
