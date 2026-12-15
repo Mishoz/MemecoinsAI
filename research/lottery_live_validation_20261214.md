@@ -68,13 +68,21 @@ the hold. A 7x median winner still realizes ~3x stake; a 2316x outlier realizes
 
 **Honest conclusion:** the offensive edge is REAL (win rate 18.6/33.0% confirmed
 live, depth-independent) but its MAGNITUDE is far more modest than the notional
-+504% — realistically a +30% to +200% edge per stake, with +29%/stake a
-conservative floor. Do not quote the notional equity (~383K SOL) as expected
-profit; it is an upper bound. The next refinement is a gradual-exit / post-grad
-DEX-depth model to tighten the range.
++504%. Bounded 3-scenario realizable range (win rate ~22% in ALL scenarios — the
+edge is signal, not liquidity):
+| scenario | exit-depth model | EV/stake |
+|---|---|---|
+| pessimistic | one-shot into D=85 SOL curve | **+29%** |
+| mid (central) | gradual exit, ~3x depth | **+110%** |
+| optimistic | post-grad DEX depth ~10x | **+211%** |
+| (gross, no slippage) | exit at mcap ratios | +504% |
+Best central estimate: **~+110% per stake realizable**, range +29% to +211%.
+Do NOT quote the notional equity (~383K SOL) as expected profit. The residual
+uncertainty is the exit-depth multiplier (1x-10x), which a per-trade sol_raised
+join could tighten further.
 
 ## Bottom line
 The offensive edge (filtered launch lottery) is CONFIRMED live on win rate, is
-net-of-fees positive, and is outlier-robust. The realizable magnitude is modest
-(+29% to +200%/stake), not the notional +504%. Open refinement: gradual-exit /
-DEX-depth model to tighten the realizable range.
+net-of-fees positive, and is outlier-robust. Realizable magnitude ~+110%/stake
+central (+29% to +211% range), not the notional +504%. Open refinement: join
+per-trade sol_raised to tighten the exit-depth multiplier.
