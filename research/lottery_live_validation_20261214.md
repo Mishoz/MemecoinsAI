@@ -32,8 +32,22 @@ handful of 200-2000x outliers.
 A mint raising >40 SOL fast triggers both the 20 and 40 sleeves independently
 (e.g. Starknet appears twice at different entry mcaps). Not a bug.
 
+## Net-of-fees re-run (closes the gross-of-fees backlog item)
+Applied pump.fun cost model to the 3,781 live trades (stake 20 SOL):
+| scenario | EV/stake | win rate |
+|---|---|---|
+| gross | +504% | 22.9% |
+| 1% buy + 1% sell + 0.01 SOL prio | +492% | 22.4% |
+| 2% buy + 2% sell + 0.05 SOL prio | +480% | 22.2% |
+Fees are noise vs the 200-2000x multiples that drive EV. **Top-1%-trimmed
+(outlier-robust) net EV = +41.4 SOL/trade = +207%/stake over 3,744 trades** —
+the edge does NOT depend on the biggest outliers. Contrast: the UNFILTERED
+backtest's top-1% trim went to -88.8%; the FILTER is what makes it robust.
+Caveat unchanged: these are notional; the trimmed +207% rests on the broad base
+of ~7x median winners, which are more realizable than the 2000x outliers.
+
 ## Bottom line
-The offensive edge (filtered launch lottery) is CONFIRMED live on win rate, and
-its pnl is less outlier-fragile than the unfiltered variant. The open question is
-now purely realizable-vs-notional value of the biggest winners, which needs a
-slippage/depth model — not a signal problem.
+The offensive edge (filtered launch lottery) is CONFIRMED live on win rate, is
+net-of-fees positive, and is outlier-robust. The only open question is
+realizable-vs-notional value of the very biggest winners (needs a depth/slippage
+model) — not a signal, fee, or fragility problem.
