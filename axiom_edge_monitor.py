@@ -14,6 +14,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(BASE, "data")
 JSONL = os.path.join(DATA, "axiom_kol_edges.jsonl")
 CHANGES = os.path.join(DATA, "axiom_edge_changes.log")
+LOCK = os.path.expanduser("~/.hermes/axiom_browser.lock")
 HERMES = os.path.expanduser("~/.hermes")
 CYCLE = int(os.environ.get("AXIOM_SCAN_CYCLE", "1800"))
 
@@ -90,6 +91,35 @@ def run_scan():
     return fs[-1] if fs else None
 
 
+def lock_wait(max_wait=180):
+    """Wait for the callout sampler to release the browser lock."""
+    waited = 0
+    while waited < max_wait:
+        try:
+            age = time.time() - os.path.getmtime(LOCK)
+            if age >= 120:
+                break
+            with open(LOCK) as fh:
+                pid = fh.read().strip()
+            if not pid or not os.path.exists("/proc/" + pid):
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(10)
+        waited += 10
+    with open(LOCK, "w") as fh:
+        fh.write(str(os.getpid()))
+
+
+def lock_release():
+    try:
+        with open(LOCK) as fh:
+            if fh.read().strip() == str(os.getpid()):
+                os.unlink(LOCK)
+    except OSError:
+        pass
+
+
 def sign(v):
     try:
         f = float(str(v).replace("+", "").replace(",", ""))
@@ -106,7 +136,11 @@ def main():
             if ensure_browser():
                 if not logged_in():
                     try_relogin()
-                f = run_scan()
+                lock_wait()
+                try:
+                    f = run_scan()
+                finally:
+                    lock_release()
                 if f:
                     d = json.load(open(f))
                     rec = {"ts": datetime.datetime.now().isoformat(timespec="seconds"), "kols": []}
@@ -125,10 +159,13 @@ def main():
                             continue
                         prev = last.get(h)
                         if prev:
-                            flips = (sign(prev.get("perTrade")) not in (None, sign(k.get("perTrade")))
-                                     and sign(k.get("perTrade")) is not None
-                                     and sign(prev.get("perTrade")) is not None)
-                            if flips or prev.get("tag") != k.get("tag") or prev.get("qualifier") != k.get("qualifier"):
+                            sp, sk = sign(prev.get("perTrade")), sign(k.get("perTrade"))
+                            real_change = (
+                                (sp is not None and sk is not None and sp != sk)
+                                or (prev.get("tag") and k.get("tag") and prev.get("tag") != k.get("tag"))
+                                or (prev.get("qualifier") and k.get("qualifier") and prev.get("qualifier") != k.get("qualifier"))
+                            )
+                            if real_change:
                                 with open(CHANGES, "a") as fh:
                                     fh.write("%s %s perTrade %s->%s tag %s->%s qualifier %s->%s\n" % (
                                         rec["ts"], h, prev.get("perTrade"), k.get("perTrade"),
