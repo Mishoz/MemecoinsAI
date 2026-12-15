@@ -118,3 +118,28 @@ earns ~8% net margin. The live edge panel CONFIRMS this pattern at the top:
 ### Next (daemon)
 - `hermes-axiom-edge-monitor`: every 30 min, relaunch :20 chromium if CDP is down,
   run the scan, append to `data/axiom_kol_edges.jsonl`, log tag/edge changes.
+
+## UPDATE 2026-12-16 00:15 — CALL OUT FEED: A THIRD EDGE SURFACE (commit 8cb4521)
+
+The Trackers page has a **Callouts** tab: a live feed of KOL buys (seconds old),
+each card carrying ticker, caller (+X handle), comment, **MC at call time**,
+position size, live PnL, and a `pump.fun/callouts/<TOKEN_MINT>/<call_id>` link —
+so the **token mint is extractable**. Pipeline built:
+
+- `axiom_callout_sampler.py` (hermes-axiom-callouts.service, 180 s cycle):
+  samples the feed, dedupes on (mint, call_id), appends to
+  `data/axiom_callouts.jsonl`. Browser-locked (`~/.hermes/axiom_browser.lock`,
+  TTL 120 s) so it and the edge monitor never navigate :20 simultaneously.
+- `axiom_callout_scorer.py` (hermes-axiom-callout-scorer.service, 15 min):
+  scores each call vs DexScreener FDV (free/keyless) in two buckets —
+  **early** (momentum <20 h) and **final** (>=20 h) — plus per-caller summary.
+- First data (13 calls, 11 scored early): outcomes −66.6 % … +115.3 %,
+  mixed win/loss — the feed is a real, measurable signal source, not noise.
+  (An early migration bug dropped the K suffix ×1000 on 15 old rows; cleaned.)
+- `/callouts?chains=sol` as a URL 404s — the tab must be clicked from /trackers.
+- The Live tab shows "Popular callers" + the same feed; Toasts is a third view.
+
+This complements the per-KOL edge panels: panels measure WHO is profitable
+(30-day windows); the call feed measures WHAT is being bought RIGHT NOW.
+Next: accumulate ≥100 scored calls, then test a follow-the-call entry rule
+(buy at call MC, exit at +X %) against the early/final outcome distribution.
