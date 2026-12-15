@@ -33,10 +33,12 @@ STATE_PATH = os.path.join(DATA_DIR, "meme_paper_state.json")
 TRADES_PATH = os.path.join(DATA_DIR, "meme_paper_trades.jsonl")
 EQUITY_PATH = os.path.join(DATA_DIR, "meme_paper_equity.jsonl")
 
-# 13 CEX-listed memecoins with >=600d of Binance history (verified 2026-12-15).
+# 17 CEX-listed memecoins with >=600d Binance history (validated 2026-12-15;
+# expanded from 13 after confirming the edge holds 16/17 on the wider set).
 SLEEVES = {sym: 1000.0 for sym in [
     "DOGE", "SHIB", "PEPE", "WIF", "BONK", "FLOKI", "MEME",
     "NEIRO", "TURBO", "ACT", "PNUT", "TRUMP", "SANTOS",
+    "BOME", "DOGS", "CATI", "SHELL",
 ]}
 MOM_P = 10
 VOL_P = 10
@@ -80,11 +82,16 @@ def fmt(px):
 
 
 def load_state():
+    default = {sym: {"cash": cash, "qty": 0.0, "entry_price": 0.0,
+                     "entry_ts": 0} for sym, cash in SLEEVES.items()}
     if os.path.exists(STATE_PATH):
         with open(STATE_PATH) as f:
-            return json.load(f)
-    return {sym: {"cash": cash, "qty": 0.0, "entry_price": 0.0,
-                  "entry_ts": 0} for sym, cash in SLEEVES.items()}
+            loaded = json.load(f)
+        for sym, v in default.items():  # add any newly-added sleeves
+            if sym not in loaded:
+                loaded[sym] = v
+        return loaded
+    return default
 
 
 def save_state(state):
@@ -183,7 +190,7 @@ def cycle():
                 for sym, s in state.items())
     append_jsonl(EQUITY_PATH, {"ts": now, "equity": total,
                                "prices": prices})
-    print(f"cycle complete: equity {total:.2f} / 13000.00")
+    print(f"cycle complete: equity {total:.2f} / {sum(SLEEVES.values()):.2f}")
 
 
 if __name__ == "__main__":

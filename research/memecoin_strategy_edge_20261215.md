@@ -75,3 +75,19 @@ average) but NOT absolute dip-buying. The "buy the dip" direction is closed.
   (bb_meanrev): identical 13-memecoin book, identical $13,000 fake balance,
   identical 15-min cadence; only the signal differs. Daemons #20/#21. They
   forward-test which memecoin family wins live (backtest says vol_momentum).
+
+## Timeframe exploration (2026-12-15) — memecoins differ from majors
+- 4h: vol_momentum POSITIVE (+7 to +10.6% median over ~166d, 11-12/17).
+  NOTE the contrast: 4h was FALSIFIED on majors (0% beat flat), but memecoins
+  carry a tradeable 4h edge — memecoin-specific.
+- 1h: FALSIFIED (-3 to -10%, noise dominates), same as majors 4h.
+- Daily remains the strongest (+66.6% full-window; fold-level ~+11%/200d is
+  consistent with the 4h per-window rate). Daily stays the traded timeframe.
+
+## Universe expansion 13 -> 17 (2026-12-15) — edge CONFIRMED
+Probed a wider memecoin list; only BOME, DOGS, CATI, SHELL are additionally on
+Binance spot (POPCAT/GOAT/FARTCOIN etc. are not). Re-ran the family sweep on
+the 17-set: vol_momentum +66.6% median, 16/17 positive (BOME +192%, CATI
++108%, SHELL +59%; only DOGS -11%). bb_meanrev +38% (15/17). Both live traders
+expanded to 17 sleeves ($17,000 fake balance). The edge is robust to universe
+widening.
