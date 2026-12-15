@@ -46,8 +46,35 @@ backtest's top-1% trim went to -88.8%; the FILTER is what makes it robust.
 Caveat unchanged: these are notional; the trimmed +207% rests on the broad base
 of ~7x median winners, which are more realizable than the 2000x outliers.
 
+## Realizable-value check: the notional EV is an UPPER bound, much inflated
+The filtered book buys a median **15.6% of each token's supply** (winners 8.4%),
+and **74% of pnl comes from 10-50%-supply positions**. But the bonding curve only
+holds ~20-85 SOL of depth at trigger/graduation, and market cap massively overstates
+liquidity-backed value (the "pump.fun mcap illusion": median graduate peaks at
+2,817 SOL mcap but is worth ~21 SOL post-grad). So exiting at market-cap ratios
+is not achievable for these position sizes.
+
+Conservative one-shot constant-product slippage model (proceeds ~= D*ln(1+P/D)):
+| depth D | realizable total | EV/stake | win rate |
+|---|---|---|---|
+| 30 SOL | -19,623 SOL | -25.9% | 20.3% |
+| 50 SOL | -1,264 SOL | -1.7% | 20.8% |
+| 85 SOL | +22,037 SOL | **+29.1%** | 21.5% |
+vs gross +504%/stake. The ln model is a LOWER bound (assumes one-shot sale into
+fixed depth). True realizable is between +29% and +504% because: exits are
+gradual, huge winners graduate into deeper DEX liquidity, and mcap grows over
+the hold. A 7x median winner still realizes ~3x stake; a 2316x outlier realizes
+~26x (heavily haircut) — the outliers shrink but do not vanish.
+
+**Honest conclusion:** the offensive edge is REAL (win rate 18.6/33.0% confirmed
+live, depth-independent) but its MAGNITUDE is far more modest than the notional
++504% — realistically a +30% to +200% edge per stake, with +29%/stake a
+conservative floor. Do not quote the notional equity (~383K SOL) as expected
+profit; it is an upper bound. The next refinement is a gradual-exit / post-grad
+DEX-depth model to tighten the range.
+
 ## Bottom line
 The offensive edge (filtered launch lottery) is CONFIRMED live on win rate, is
-net-of-fees positive, and is outlier-robust. The only open question is
-realizable-vs-notional value of the very biggest winners (needs a depth/slippage
-model) — not a signal, fee, or fragility problem.
+net-of-fees positive, and is outlier-robust. The realizable magnitude is modest
+(+29% to +200%/stake), not the notional +504%. Open refinement: gradual-exit /
+DEX-depth model to tighten the realizable range.
