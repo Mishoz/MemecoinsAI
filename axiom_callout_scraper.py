@@ -26,11 +26,12 @@ JS_NAV = "(() => { location.href = '/trackers?chains=sol'; return 'NAV'; })()"
 JS_CLICK_CALLOUTS = """
 (() => {
   const els = [...document.querySelectorAll('button,a,div,span')]
-    .filter(e => e.children.length === 0 && /callout/i.test(e.textContent || '') && e.offsetParent);
+    .filter(e => e.children.length === 0 && (e.textContent || '').trim() === 'Callouts' && e.offsetParent);
   if (!els.length) return 'NO_TAB';
   els[0].click();
   return 'CLICKED';
 })()"""
+JS_CARD_COUNT = "(() => document.querySelectorAll('a[href*=\"pump.fun/callouts/\"]').length)()"
 JS_EXTRACT = """
 (() => {
   const rows = [...document.querySelectorAll('div[role="button"]')]
@@ -74,9 +75,17 @@ def cdp_eval(expr, timeout=25):
 
 def scrape_once():
     cdp_eval(JS_NAV)
-    time.sleep(3.5)
-    cdp_eval(JS_CLICK_CALLOUTS)
-    time.sleep(2.5)
+    time.sleep(3.0)
+    for _ in range(8):
+        cdp_eval(JS_CLICK_CALLOUTS)
+        time.sleep(1.5)
+        n = cdp_eval(JS_CARD_COUNT)
+        try:
+            if int((n or "0").strip()) > 0:
+                break
+        except ValueError:
+            pass
+        time.sleep(1.0)
     raw = cdp_eval(JS_EXTRACT)
     try:
         start = raw.index("[")
