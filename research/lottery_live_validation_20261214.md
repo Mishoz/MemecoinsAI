@@ -81,6 +81,16 @@ Do NOT quote the notional equity (~383K SOL) as expected profit. The residual
 uncertainty is the exit-depth multiplier (1x-10x), which a per-trade sol_raised
 join could tighten further.
 
+**Per-trade-depth refinement (joins each mint's peak sol_raised, median 47.8
+SOL):** applying the one-shot model at each trade's ACTUAL curve depth gives
+**+22.8%/stake** (win 20.9%) — higher than the fixed-D=50 model (-1.7%) because
+winners raised more SOL and have deeper curves to exit into (a correlation the
+fixed-depth model misses). This is the tightest one-shot floor: ~+23%/stake.
+Gradual exits still push the central estimate toward +110%. Final honest range:
+**one-shot floor +23%, gradual-exit central ~+110%, optimistic +211%** — all
+positive, so the offensive edge survives every slippage assumption; only its
+size is uncertain.
+
 ## Bottom line
 The offensive edge (filtered launch lottery) is CONFIRMED live on win rate, is
 net-of-fees positive, and is outlier-robust. Realizable magnitude ~+110%/stake
