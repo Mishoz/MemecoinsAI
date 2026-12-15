@@ -69,3 +69,52 @@ links to X (Twitter). "Track 92" => 92 KOLs are being tracked.
 - Build a monitoring daemon that snapshots the leaderboard + top-KOL edges on a
   cadence (CDP text + screenshot) into data/, and alerts when a high-edge KOL buys
   a new pump.fun mint.
+
+## UPDATE 2026-12-15 ~23:00 — FULL EDGE SWAP COMPLETE (scanner v3)
+/tmp was wiped (profile, password, helpers all gone). Rebuilt persistently:
+- Profile: `~/.hermes/axiom-profile` (survives tmp wipes; cf_clearance + session).
+- Password: `~/.hermes/axiom_pw.txt` (0600). New account: `safawsej@guerrillamailblock.com`
+  (old ntrfftyw mailbox session died; code 886418 re-delivered, signup redone).
+- Helpers (persistent): `~/.hermes/scripts/launch_axiom.sh`, `~/.hermes/click_xy.py`,
+  `~/.hermes/axiom_kol_scan.py` (v3, proven), `~/.hermes/cdp_eval.py`.
+- CORRECTED RECIPE: handle click opens the detail view in **Realized PNL** mode; the
+  Edge Analysis panel only renders after a trusted click on the leaf **"Edge"** chart
+  toggle (top-right, parent element text "EdgeNew", ~(666,89)). The "Edge Analysis"
+  label at ~(154,88) is NOT the toggle — clicking it closes the view.
+- Wallet-identity check: the first wallet fragment in body text is the LEADERBOARD's
+  (rank 1), not the drawer's — verify via per-KOL value changes / panel context.
+- Panel threshold: wallets with <10 closed trades get "Too few closed trades to call —
+  10 must close first" (e.g. @Moneylord: PF 0.12x, WR 25% preliminary).
+
+### KOL edge table (7d window, read 2026-12-15 ~22:57, two consecutive runs stable)
+| # | Trader | Edge SOL/trade | Verdict | Tag | PF | WinRate | MaxDD | PnL 7d |
+|---|--------|---------------|---------|-----|----|---------|-------|--------|
+| 1 | k4rl | **-6.20** | losses outweigh wins | **Wood** | 0.73x | 34.8% | -1.11K | +$315K |
+| 2 | Unipcs | +2.59 | has an edge | Demon | 1.74x | 98.9% | -2.30K | +$209K |
+| 3 | surveillor | **+31.37** | has an edge | Demon | **6.71x** | 70.4% | -1.34K | +$199K |
+| 4 | Panceramic | +1.68 | break-even territory | Demon | 1.09x | 23.7% | -1.09K | +$177K |
+| 5 | DumbCrayonEater | +5.78 | has an edge | Demon | 1.65x | 54.7% | -1.54K | +$146K |
+| 6 | ogle | +1.44 | break-even territory | Demon | 1.14x | 60.0% | -372.6 | +$137K |
+| 7-10 | tibbiracer, pedrigavifrenki, ?, AvgJoesCrypto | no panel (too few trades / new) | — | Pro | — | — | — | +$118K.. |
+| 11 | Moneylord | (preliminary) too-few-trades | — | — | 0.12x | 25.0% | -224.6 | +$109K |
+| 12-16 | brrrgrrrz, Natan_benish, RugDalio, Cryptoaeon, +1 | no panel | — | — | — | — | — | — |
+
+Raw scan: `data/axiom_kol_edges_20261215.json` (16 leaderboard entries parsed).
+
+### Cross-check vs the Dune-mirror analysis (8cf083a / axiom_pro_traders.md)
+The Dune slice said: top-PnL wallets are mostly insiders/allocation dumpers (38% of
+wallets = 56% of profit, ~$0 cost basis), and the only genuine high-turnover trader
+earns ~8% net margin. The live edge panel CONFIRMS this pattern at the top:
+- **k4rl is PnL #1 (+$315K/7d) but has NEGATIVE edge (-6.20 SOL/trade, PF 0.73x,
+  WR 34.8%, tag Wood)** — its PnL is not per-trade skill (likely size/access, or
+  a few huge wins carried by many small losses). Copying k4rl blindly = paying for action.
+- **surveillor (PnL #3) is the strongest per-trade edge: +31.37 SOL/trade, PF 6.71x,
+  WR 70.4%** — the profile of a real trader (or an insider with excellent timing).
+- Unipcs (+2.59, PF 1.74x, WR 98.9%) = high-conviction scalper/caller; DumbCrayonEater
+  (+5.78, PF 1.65x) similar. Panceramic/ogle = break-even (PF ~1.1).
+- **Ranking rule for copy-signals: order by Edge SOL/trade and PF, NOT by PnL rank.**
+  Only surveillor / DumbCrayonEater / Unipcs clear PF > 1.5 among the top 6.
+
+### Next (daemon)
+- `hermes-axiom-edge-monitor`: every 30 min, relaunch :20 chromium if CDP is down,
+  run the scan, append to `data/axiom_kol_edges.jsonl`, log tag/edge changes.
