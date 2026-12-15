@@ -60,3 +60,18 @@ is strong enough to overcome the tight stops (a finding, not a flaw).
 - `memecoin_strategy_family_test.py` + `memecoin_fold_robustness.py`: done, committed.
 - vol_momentum on memecoins is the strongest CEX-side offensive edge candidate;
   a live memecoin paper trader is the next step (operationalize the edge).
+
+## Negative result — crash mean-reversion does NOT work on memecoins (2026-12-15)
+Tested a memecoin-native "buy the dip" edge (buy a deep N-day drop, sell the
+bounce). It LOSES: best parameterization only +4.0% median (7/13 positive);
+the rest are -17% to -30% (2-5/13 positive). Buy&hold is -88.7%, so dip-buying
+is "less bad" but still negative. Reason: memecoins keep crashing — a deep dip
+is a falling knife, not a bounce. CONCLUSION: memecoins reward ADAPTIVE
+momentum/mean-reversion (vol_momentum, Bollinger — which adapt to the moving
+average) but NOT absolute dip-buying. The "buy the dip" direction is closed.
+
+## Live A/B — two memecoin traders (2026-12-15)
+- `memecoin_paper_trader.py` (vol_momentum) + `memecoin_bb_trader.py`
+  (bb_meanrev): identical 13-memecoin book, identical $13,000 fake balance,
+  identical 15-min cadence; only the signal differs. Daemons #20/#21. They
+  forward-test which memecoin family wins live (backtest says vol_momentum).
