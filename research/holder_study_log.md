@@ -142,3 +142,51 @@ research/PATTERN_INDEX.md section 1. Claims only on gate-clearing runs.
 - strat sol>=50: dev>5% 109/214 (50.9%) | dev<=5% 75/184 (40.8%)
 - strat sol<50: dev>5% 3/2037 (0.1%) | dev<=5% 6/8986 (0.1%)
 - VERDICT: survivor(s): C1 (0,1%], C3 >5%
+
+## Run 2026-12-14T17:53:44+0200
+
+- joined 12644 mints (pending 564), 206 graduates, base 1.629%
+- median dev_share: graduated 0.10392 vs not 0.00247
+- C0 dev_share==0: n=2667 k=41 rate=1.537% lift=0.944x p_corr=1.0 -> no
+- C1 (0,1%]: n=5028 k=7 rate=0.139% lift=0.085x p_corr=0.0 -> survivor
+- C2 (1%,5%]: n=2385 k=35 rate=1.468% lift=0.901x p_corr=1.0 -> no
+- C3 >5%: n=2564 k=123 rate=4.797% lift=2.944x p_corr=0.0 -> survivor
+- strat sol>=50: dev>5% 119/237 (50.2%) | dev<=5% 76/194 (39.2%)
+- strat sol<50: dev>5% 4/2327 (0.2%) | dev<=5% 7/9886 (0.1%)
+- VERDICT: survivor(s): C1 (0,1%], C3 >5%
+
+## Run 2026-12-14T23:53:47+0200
+
+- joined 14392 mints (pending 636), 253 graduates, base 1.758%
+- median dev_share: graduated 0.10619 vs not 0.00317
+- C0 dev_share==0: n=2975 k=44 rate=1.479% lift=0.841x p_corr=0.5486 -> no
+- C1 (0,1%]: n=5605 k=11 rate=0.196% lift=0.112x p_corr=0.0 -> survivor
+- C2 (1%,5%]: n=2739 k=45 rate=1.643% lift=0.935x p_corr=1.0 -> no
+- C3 >5%: n=3073 k=153 rate=4.979% lift=2.832x p_corr=0.0 -> survivor
+- strat sol>=50: dev>5% 149/301 (49.5%) | dev<=5% 91/224 (40.6%)
+- strat sol<50: dev>5% 4/2772 (0.1%) | dev<=5% 9/11095 (0.1%)
+- VERDICT: survivor(s): C1 (0,1%], C3 >5%
+
+## Run 2026-12-15T05:53:48+0200
+
+- joined 16252 mints (pending 618), 287 graduates, base 1.766%
+- median dev_share: graduated 0.10471 vs not 0.00264
+- C0 dev_share==0: n=3419 k=53 rate=1.55% lift=0.878x p_corr=0.7479 -> no
+- C1 (0,1%]: n=6381 k=13 rate=0.204% lift=0.115x p_corr=0.0 -> survivor
+- C2 (1%,5%]: n=3047 k=48 rate=1.575% lift=0.892x p_corr=0.9432 -> no
+- C3 >5%: n=3405 k=173 rate=5.081% lift=2.877x p_corr=0.0 -> survivor
+- strat sol>=50: dev>5% 169/343 (49.3%) | dev<=5% 105/261 (40.2%)
+- strat sol<50: dev>5% 4/3062 (0.1%) | dev<=5% 9/12586 (0.1%)
+- VERDICT: survivor(s): C1 (0,1%], C3 >5%
+
+## Run 2026-12-15T11:53:50+0200
+
+- joined 17255 mints (pending 627), 297 graduates, base 1.721%
+- median dev_share: graduated 0.10515 vs not 0.00282
+- C0 dev_share==0: n=3496 k=53 rate=1.516% lift=0.881x p_corr=0.7762 -> no
+- C1 (0,1%]: n=6876 k=14 rate=0.204% lift=0.118x p_corr=0.0 -> survivor
+- C2 (1%,5%]: n=3214 k=49 rate=1.525% lift=0.886x p_corr=0.8692 -> no
+- C3 >5%: n=3669 k=181 rate=4.933% lift=2.866x p_corr=0.0 -> survivor
+- strat sol>=50: dev>5% 177/361 (49.0%) | dev<=5% 107/269 (39.8%)
+- strat sol<50: dev>5% 4/3308 (0.1%) | dev<=5% 9/13317 (0.1%)
+- VERDICT: survivor(s): C1 (0,1%], C3 >5%

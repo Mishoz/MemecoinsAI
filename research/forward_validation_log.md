@@ -170,3 +170,40 @@ Full tables: data/f21_f50_replicate_out.txt.
 
 ## 2026-12-14 07:54 UTC — daemon forward-validation (since=all)
 - resolved=26746 analyzed=26489 | active n=7514 dd50=93.7% dd90=86.0% grad=4.6% | all grad=1.3% dead=65.4% | curve0>0.7 n=550 grad=144 (26.2%) dd90=71.8%
+
+## 2026-12-14 11:54 UTC — daemon forward-validation (since=all)
+- resolved=27459 analyzed=27200 | active n=7762 dd50=93.7% dd90=86.0% grad=4.6% | all grad=1.3% dead=65.1% | curve0>0.7 n=566 grad=145 (25.6%) dd90=70.8%
+
+## 2026-12-14 15:55 UTC — daemon forward-validation (since=all)
+- resolved=28325 analyzed=28065 | active n=8038 dd50=93.8% dd90=86.2% grad=4.5% | all grad=1.3% dead=64.9% | curve0>0.7 n=586 grad=148 (25.3%) dd90=70.5%
+
+## 2026-12-14 19:55 UTC — daemon forward-validation (since=all)
+- resolved=29533 analyzed=29255 | active n=8556 dd50=93.8% dd90=86.3% grad=4.7% | all grad=1.4% dead=64.3% | curve0>0.7 n=615 grad=159 (25.9%) dd90=70.4%
+
+## 2026-12-14 23:55 UTC — daemon forward-validation (since=all)
+- resolved=30820 analyzed=30537 | active n=9081 dd50=93.9% dd90=86.3% grad=4.7% | all grad=1.4% dead=63.8% | curve0>0.7 n=655 grad=174 (26.6%) dd90=71.5%
+
+## 2026-12-15 03:55 UTC — daemon forward-validation (since=all)
+- resolved=32063 analyzed=31780 | active n=9452 dd50=94.0% dd90=86.4% grad=4.7% | all grad=1.4% dead=63.8% | curve0>0.7 n=690 grad=185 (26.8%) dd90=72.6%
+
+## 2026-12-15 07:56 UTC — daemon forward-validation (since=all)
+- resolved=32708 analyzed=32425 | active n=9659 dd50=94.0% dd90=86.4% grad=4.7% | all grad=1.4% dead=63.7% | curve0>0.7 n=700 grad=187 (26.7%) dd90=72.4%
+
+## 2026-12-15 11:56 UTC — daemon forward-validation (since=all)
+- resolved=33470 analyzed=33183 | active n=9956 dd50=94.0% dd90=86.4% grad=4.6% | all grad=1.4% dead=63.5% | curve0>0.7 n=712 grad=190 (26.7%) dd90=71.9%
+
+## 2026-12-15 12:00 UTC — retraction re-runs on corrected payoff (peak/trajectory mcap)
+Backlog item: re-verify the −EV confirmations that were originally computed off the
+dead `final_mcap_sol` field (0 for every graduate), now on trajectory/peak mcap.
+- **T30b (F51+F52 exit/execution cells) — REPLICATE (genuine, not a dead-field artifact).**
+  Trajectory-based P&L (mcap_exit/mcap_entry, T26 convention): 0 tradeable cells survive
+  robust adjudication across E0–E3 entries; only the X4 survivorship subset passes, and its
+  tradeable X4f form collapses on every entry. The −EV verdict stands.
+- **F21 (launch net-SOL flow → graduation) — REPLICATE on fresh window (since 2026-12-10).**
+  Monotonic dose-response holds: negative flow 0.29% grad (0.17x), 0–5 SOL 0.47% (0.29x),
+  5–20 SOL 9.29% (5.65x), 20–60 SOL 61.7% (37.5x), 60+ SOL 72.7% (44.2x); baseline 1.645%.
+- **F50 (creator factory → graduation) — REPLICATE on fresh window.** Monotonic: 1-mint
+  creators 3.11% grad, 2–4 2.24%, 5–9 0.97%, 10–99 0.42%, 100+ 0.088% (35x worse than 1-mint).
+Net: the retracted confirmations are re-verified on corrected payoff data. F21/F50 graduation
+edges hold; the T30b exit-cell −EV is confirmed genuine. Remaining un-re-run: F24, F38/F53,
+F43, T27, T47, T25-CLOSE, post-grad momentum.
