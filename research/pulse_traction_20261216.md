@@ -69,4 +69,23 @@ This forward-tests the backtest rule on live data with real timestamps.
   Sampler lock rule also fixed: a LIVE holder always wins (was: steal after 60s,
   which let the sampler navigate mid-scan). Verified: 06:36 scan saved 8 KOLs.
 
+## Realizable EV under house exit models (traction_exit_sim.py, n=3,388)
+Entry AT the confirmation point (MC >= 2x first-obs), exits only at trajectory
+points after confirmation, house constant-product slippage (D*ln(1+P/D),
+D = sol_raised), 20-SOL stake. 11% of the subset graduates.
+
+| strategy | mean EV/stake | median | win |
+|---|---|---|---|
+| one-shot-peak | **+56.8%** | -23.5% | 40.3% |
+| timing-optimal | +56.9% | -23.4% | 40.3% |
+| gradual-4 | +89.2% | -46.6% | 33.7% |
+| gradual-8 | **+150.1%** | -35.2% | 38.1% |
+
+Lottery baselines (filtered 20-SOL): one-shot floor +22.8%, gradual-8 ~+128.7%,
+win 18.5%. => traction confirmation BEATS the lottery on mean EV (+150 vs
++129), on one-shot (+57 vs +23) and on win rate (38-40% vs 18.5%). Median is
+negative at every exit: right-skewed, a few big winners carry the mean - the
+same structure as the lottery, at a higher win rate. Sell-before-graduation
+doctrine applies (11% graduate). The Pulse tracker forward-tests this live.
+
 ## Daemon count: 30 active hermes-* units (2026-12-16 06:46 EET)
