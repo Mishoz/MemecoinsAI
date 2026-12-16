@@ -4,11 +4,41 @@ Usage: python3 axiom_kol_positions.py '@handle' ['@handle2' ...]
 Appends one record per KOL to data/axiom_kol_positions.jsonl (MemecoinsAI repo).
 Drawer recipe = scanner v4: JS-click 52px row, wait stats, click History leaf, parse.
 """
-import asyncio, json, os, re, sys, urllib.request
+import asyncio, json, os, re, sys, time, urllib.request
 import websockets
 
 REPO = "/home/nikiy/Documents/AI WORK/Projects/MemecoinsAI"
 OUT = os.path.join(REPO, "data", "axiom_kol_positions.jsonl")
+LOCK = os.path.expanduser("~/.hermes/axiom_browser.lock")
+
+
+def lock_wait(max_wait=300):
+    """Same protocol as axiom_edge_monitor: PID file, stale after 120 s."""
+    waited = 0
+    while waited < max_wait:
+        try:
+            age = time.time() - os.path.getmtime(LOCK)
+            if age >= 120:
+                break
+            with open(LOCK) as fh:
+                pid = fh.read().strip()
+            if not pid or not os.path.exists("/proc/" + pid):
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(10)
+        waited += 10
+    with open(LOCK, "w") as fh:
+        fh.write(str(os.getpid()))
+
+
+def lock_release():
+    try:
+        with open(LOCK) as fh:
+            if fh.read().strip() == str(os.getpid()):
+                os.unlink(LOCK)
+    except OSError:
+        pass
 
 CLICK_ROW = """((h)=>{const bare=h.replace(/^@/,'');const want=[h,'@'+bare,bare];const els=[...document.querySelectorAll('div,span')].filter(x=>{const t=(x.textContent||'').trim();return want.includes(t)&&x.children.length===0&&x.offsetParent!==null});if(!els.length)return 'no-handle';let n=els[0];for(let i=0;i<8;i++){n=n.parentElement;if(!n)break;const c=(n.className||'')+'';if(/hover:bg-se/.test(c)||/height: 52px/.test(n.getAttribute('style')||'')){n.click();return 'clicked';}}return 'no-row';})("""
 
@@ -87,6 +117,20 @@ def parse(text):
     out["history"] = rows[:40]
     return out
 
+def top_handles(limit=6):
+    """From the latest edge snapshot, pick Demon/Champion KOLs (the follow set)."""
+    try:
+        lines = open(os.path.join(REPO, "data", "axiom_kol_edges.jsonl")).read().splitlines()
+        rec = json.loads(lines[-1])
+        hs = [k["handle"] for k in rec.get("kols", [])
+              if k.get("tag") in ("Demon", "Champion") and k.get("handle")]
+        if hs:
+            return hs[:limit]
+    except Exception:
+        pass
+    return ["@surveillor", "@DumbCrayonEater", "@Milliardi", "@kalameet28"]
+
+
 async def main(handles):
     tabs = json.load(urllib.request.urlopen("http://localhost:9222/json"))
     tgt = next((t for t in tabs if "axiom.trade" in t.get("url", "")), tabs[0])
@@ -157,4 +201,26 @@ async def main(handles):
         print("saved", len(results), "->", OUT)
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1:]))
+    args = sys.argv[1:]
+    daemon = "--daemon" in args
+    if daemon:
+        args.remove("--daemon")
+    if not args or "--top" in args:
+        args = [a for a in args if a != "--top"] or None
+    if args:
+        asyncio.run(main(args))
+    elif daemon:
+        # 6 h cadence: the drawer history moves slowly; edge scans run every 30 min
+        while True:
+            hs = top_handles()
+            print("sampling top KOLs:", hs, flush=True)
+            lock_wait()
+            try:
+                asyncio.run(main(hs))
+            except Exception as e:
+                print("cycle error:", e, flush=True)
+            finally:
+                lock_release()
+            time.sleep(21600)
+    else:
+        print(__doc__)
