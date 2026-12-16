@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Scan Axiom KOL leaderboard -> per-KOL Edge Analysis panels via CDP. v3.
-Recipe per KOL: /trackers?chains=sol -> KOLs tab -> trusted-click handle ->
-trusted-click the leaf "Edge" chart toggle -> read Edge Analysis panel.
+"""Scan Axiom KOL leaderboard -> per-KOL Edge Analysis panels via CDP. v4.
+Recipe per KOL: /trackers?chains=sol -> KOLs tab -> JS-click the 52px row
+element (coordinate clicks mis-hit rows when the live board re-sorts) ->
+wait for drawer stats (Total Pnl/TXNS/Value fingerprint = attribution anchor)
+-> JS-click the leaf "Edge" toggle -> read Edge Analysis panel.
+Stale-drawer guard: if a KOL's fingerprint equals the previous KOL's, re-click once.
 Usage: python3 ~/.hermes/axiom_kol_scan.py [max_kols]
 Writes: ~/.hermes/cache/scratch/axiom_kol_edges_<ts>.json
 """
@@ -63,6 +66,36 @@ async def main():
                 await asyncio.sleep(3)
         async def find_handle(handle):
             return await ev("(()=>{const els=[...document.querySelectorAll('span,div,a')].filter(x=>{const t=(x.textContent||'').trim();return t===%s&&x.offsetParent!==null&&x.children.length===0});if(!els.length)return 'none';const b=els[0].getBoundingClientRect();return JSON.stringify({x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)})})()" % json.dumps(handle))
+        async def click_row(handle):
+            # JS-click the leaderboard ROW element (ancestor with hover:bg-se / 52px height).
+            # Coordinate clicks on the handle mis-hit when the live board re-sorts
+            # between rect measurement and click; the element click cannot drift.
+            return await ev("(()=>{const H=%s;"
+                "const els=[...document.querySelectorAll('span,div,a')].filter(x=>(x.textContent||'').trim()===H&&x.offsetParent!==null&&x.children.length===0);"
+                "if(!els.length)return 'no-handle';"
+                "let el=els[0];let row=null;"
+                "for(let k=0;k<8&&el.parentElement;k++){el=el.parentElement;"
+                "if(/hover:bg-se/.test(String(el.className))||/height:\\s*52px/.test(el.getAttribute('style')||'')){row=el;break;}}"
+                "if(!row)return 'no-row';row.click();return 'clicked';})()" % json.dumps(handle))
+        async def wait_drawer_stats():
+            # The drawer stats panel loads seconds after the positions table;
+            # poll until "Total Pnl" renders. The {pnl,txns,val} fingerprint is
+            # the attribution anchor: the drawer has no handle/wallet text.
+            js = ("(()=>{const divs=[...document.querySelectorAll('div')].filter(e=>{const t=e.innerText||'';return /Total Pnl/.test(t)&&e.offsetParent!==null});"
+                "if(!divs.length)return null;"
+                "divs.sort((a,b)=>(a.innerText||'').length-(b.innerText||'').length);"
+                "let el=divs[0];for(let i=0;i<8&&el.parentElement;i++)el=el.parentElement;"
+                "const t=el.innerText||'';if(!/Total Pnl/.test(t))return null;"
+                "const g=(re)=>{const m=t.match(re);return m?m[1].trim().slice(0,20):null};"
+                "return JSON.stringify({pnl:g(/Total Pnl\\s*\\n?\\s*([^\\n]+)\\n/),txns:g(/Total TXNS\\s*\\n?\\s*([^\\n]+)\\n/),val:g(/Total Value\\s*\\n?\\s*([^\\n]+)\\n/)});})()")
+            for _ in range(8):
+                r = await ev(js)
+                if r:
+                    return r
+                await asyncio.sleep(2)
+            return "TIMEOUT"
+        EDGE_LEAF = ("(()=>{const els=[...document.querySelectorAll('span,div,button')].filter(x=>(x.textContent||'').trim()==='Edge'&&x.offsetParent!==null&&x.children.length===0);"
+            "if(!els.length)return 'none';els[0].click();return 'clicked';})()")
         EXTRACT = ("(()=>{const t=" + FLAT + ";const g=(re)=>{const m=t.match(re);return m?(m[1]||m[0]):null};"
             "const q=t.match(/\\|\\s*·\\s*\\|\\s*([^|]+?)\\s*\\|\\s*·/);"
             "const tag=t.match(/\\|\\s*·\\s*\\|\\s*[^|]+?\\s*\\|\\s*·\\s*\\|\\s*([^|]+?)\\s*\\|\\s*Style/);"
@@ -90,45 +123,58 @@ async def main():
         if not entries:
             print("PARSE FAIL lbraw:", str(lbraw)[:300], flush=True)
         print("leaderboard entries:", len(entries), flush=True)
+        last_stats = None
         for e in entries[:MAX_KOLS]:
             handle = e["handle"]
             eg = {"perTrade": None}
+            stats = None
             for attempt in range(3):
                 await open_trackers_kols()
-                loc = await find_handle(handle)
-                if loc == "none":
-                    e["error"] = "handle-not-found"
-                    break
-                lp = json.loads(loc)
-                await click(lp["x"], lp["y"])
-                # wait for the drawer's Edge toggle (renders late sometimes); re-click once if absent
-                ep = None
+                cr = await click_row(handle)
+                if cr != "clicked":
+                    e["error"] = cr
+                    e["edgeAttempts"] = attempt + 1
+                    await asyncio.sleep(3)
+                    continue
+                stats = await wait_drawer_stats()
+                if stats == "TIMEOUT":
+                    e["error"] = "stats-timeout"
+                    e["edgeAttempts"] = attempt + 1
+                    continue
+                if last_stats is not None and stats == last_stats:
+                    # stale-drawer guard: fingerprint identical to previous KOL's —
+                    # the click may have missed (board re-sort). Re-click once.
+                    await click_row(handle)
+                    stats2 = await wait_drawer_stats()
+                    if stats2 != "TIMEOUT":
+                        stats = stats2
+                        e["staleSuspect"] = True
+                e["drawerStats"] = json.loads(stats)
+                # toggle the Edge view via JS click; re-click the row once if the leaf is missing
+                et = "none"
                 for wait in range(3):
                     await asyncio.sleep(2)
-                    et = await ev("(()=>{const els=[...document.querySelectorAll('span,div,button')].filter(x=>{const t=(x.textContent||'').trim();return t==='Edge'&&x.offsetParent!==null&&x.children.length===0});if(!els.length)return 'none';const b=els[0].getBoundingClientRect();return JSON.stringify({x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2),n:els.length})})()")
-                    if et != "none":
-                        ep = json.loads(et)
+                    et = await ev(EDGE_LEAF)
+                    if et == "clicked":
                         break
                     if wait == 1:
-                        await click(lp["x"], lp["y"])
-                if ep:
-                    await click(ep["x"], ep["y"])
+                        await click_row(handle)
+                if et == "clicked":
                     # poll for the Edge Analysis panel to render (up to 8s)
                     for _ in range(4):
                         await asyncio.sleep(2)
                         if await ev("(()=>/Edge Analysis/i.test(document.body.innerText)?1:0)()"):
                             break
-                # last wallet match on the page = the open drawer's wallet (leaderboard row wallets come first)
-                e["drawerWallet"] = await ev("(()=>{const t=" + FLAT + ";const m=t.match(/([1-9A-HJ-NP-Za-km-z]{4,8}\\.\\.[1-9A-HJ-NP-Za-km-z]{4})/g);return m?m[m.length-1]:'NOWALLET'})()")
                 edge = await ev(EXTRACT)
                 eg = json.loads(edge) if edge and not str(edge).startswith("EXC") else {"raw": str(edge)[:150]}
                 if eg.get("perTrade") is not None:
+                    last_stats = stats
                     break
                 e["edgeAttempts"] = attempt + 1
                 await asyncio.sleep(3)
             e["edge"] = eg
             results.append(e)
-            print("KOL", e.get("rank"), handle, ":", json.dumps({k: eg.get(k) for k in ("perTrade", "qualifier", "tag", "pf", "winRate", "maxDD")}), flush=True)
+            print("KOL", e.get("rank"), handle, ":", json.dumps({k: eg.get(k) for k in ("perTrade", "qualifier", "tag", "pf", "winRate", "maxDD")}), "drawer:", e.get("drawerStats"), flush=True)
         json.dump(results, open(OUT, "w"), indent=1)
         print("SAVED", OUT)
 

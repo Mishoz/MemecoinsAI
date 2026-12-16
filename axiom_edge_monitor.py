@@ -81,6 +81,15 @@ def try_relogin():
     log("relogin done; logged_in=%s" % logged_in())
 
 
+def scan_running():
+    """True if another axiom_kol_scan.py process is alive (manual run, stale daemon)."""
+    try:
+        r = subprocess.run(["pgrep", "-f", "axiom_kol_scan.py"], capture_output=True, text=True, timeout=10)
+        return bool(r.stdout.split())
+    except Exception:
+        return False
+
+
 def run_scan():
     r = subprocess.run([sys.executable, os.path.join(HERMES, "axiom_kol_scan.py"), "20"],
                        capture_output=True, text=True, timeout=1500)
@@ -138,6 +147,10 @@ def main():
                     try_relogin()
                 lock_wait()
                 try:
+                    if scan_running():
+                        log("another axiom_kol_scan.py is alive; skipping cycle")
+                        time.sleep(CYCLE)
+                        continue
                     f = run_scan()
                 finally:
                     lock_release()
@@ -150,7 +163,9 @@ def main():
                                             "pnl": e.get("pnl"), "perTrade": ed.get("perTrade"),
                                             "tag": ed.get("tag"), "pf": ed.get("pf"),
                                             "winRate": ed.get("winRate"), "maxDD": ed.get("maxDD"),
-                                            "qualifier": ed.get("qualifier")})
+                                            "qualifier": ed.get("qualifier"),
+                                            "drawerStats": e.get("drawerStats"),
+                                            "error": e.get("error")})
                     with open(JSONL, "a") as fh:
                         fh.write(json.dumps(rec) + "\n")
                     for k in rec["kols"]:
