@@ -70,8 +70,10 @@ async def main():
             # JS-click the leaderboard ROW element (ancestor with hover:bg-se / 52px height).
             # Coordinate clicks on the handle mis-hit when the live board re-sorts
             # between rect measurement and click; the element click cannot drift.
-            return await ev("(()=>{const H=%s;"
-                "const els=[...document.querySelectorAll('span,div,a')].filter(x=>(x.textContent||'').trim()===H&&x.offsetParent!==null&&x.children.length===0);"
+            # Handle leaves render inconsistently: some spans carry "@handle", others
+            # a bare "handle" (the @ is a sibling node) — match both forms.
+            return await ev("(()=>{const H=%s;const bare=H.replace(/^@/,'');const want=[H,'@'+bare,bare];"
+                "const els=[...document.querySelectorAll('span,div,a')].filter(x=>{const t=(x.textContent||'').trim();return want.includes(t)&&x.offsetParent!==null&&x.children.length===0});"
                 "if(!els.length)return 'no-handle';"
                 "let el=els[0];let row=null;"
                 "for(let k=0;k<8&&el.parentElement;k++){el=el.parentElement;"
