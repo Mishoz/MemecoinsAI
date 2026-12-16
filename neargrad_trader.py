@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Near-graduation grid-sell paper trader (fake balance only, no credentials).
+
+Strategy (validated in research/pumpfun_new_strategies_20261215.md):
+  entry  = bonding-curve progress >= NG_PROGRESS (0.80) first observed for a
+           mint in data/launch_trajectories.jsonl (live stream from
+           launch_tracker.py). Backtest n=1,676: +128.2% oracle EV, 70.1% win;
+           the TRULY REALIZABLE exit was grid-selling (+7..+10% EV).
+  exit   = GRID SELL: sell 1/6 of the stake each time the observed mcap_sol
+           crosses +10% levels above entry (1.10x .. 1.60x), at the level price
+           minus a SLIPPAGE haircut. Full exit when the token graduates
+           (complete=true), when the position ages past NG_MAX_AGE_MIN (the
+           post-graduation collapse starts ~9 min after the peak), or when all
+           tranches are sold. No DexScreener needed pre-graduation: the
+           trajectory stream carries mcap_sol for every launch.
+
+State:  data/neargrad_state.json   {balance, open:[...], traj_pos}
+Trades: data/neargrad_trades.jsonl (closed)
+Log:    data/neargrad_log.jsonl    (every decision, incl. filtered)
+
+No browser use -> no lock contention with the Axiom daemons.
+"""
+import json
+import os
+import time
+from datetime import datetime, timezone
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+TRAJ = os.path.join(DATA_DIR, "launch_trajectories.jsonl")
+STATE = os.path.join(DATA_DIR, "neargrad_state.json")
+TRADES = os.path.join(DATA_DIR, "neargrad_trades.jsonl")
+LOG = os.path.join(DATA_DIR, "neargrad_log.jsonl")
+
+START_BALANCE = 10_000.0
+STAKE = 100.0
+NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
+NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))   # entry sanity cap 6h
+NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))  # position life cap
+SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))         # 2% haircut per tranche
+TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]           # grid-sell ladder
+SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
+RISK_PER_TRADE = STAKE / len(TRANCHE_LEVELS)
+
+
+def log(msg):
+    print("[%s] %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def load_state():
+    if os.path.exists(STATE):
+        try:
+            with open(STATE) as fh:
+                s = json.load(fh)
+            s.setdefault("balance", START_BALANCE)
+            s.setdefault("open", [])
+            return s
+        except Exception:
+            pass
+    return {"balance": START_BALANCE, "open": [], "traj_pos": 0}
+
+
+def save_state(s):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(s, fh)
+    os.replace(tmp, STATE)
+
+
+def new_rows_since(state):
+    out = []
+    if not os.path.exists(TRAJ):
+        return out, state.get("traj_pos", 0)
+    with open(TRAJ) as fh:
+        fh.seek(state.get("traj_pos", 0))
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except Exception:
+                pass
+        pos = fh.tell()
+    return out, pos
+
+
+def jlog(row):
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps(row) + "\n")
+
+
+def close_position(state, p, exit_mcap, reason):
+    """Sell all remaining tranches at exit_mcap (with slippage haircut)."""
+    remaining = p["stake"] - p["sold_usd"]
+    proceeds = remaining * (exit_mcap / p["entry_mcap"]) * (1 - SLIPPAGE) if p["entry_mcap"] else 0
+    state["balance"] += max(proceeds, 0.0)
+    trade = dict(p)
+    trade.update({"exit_mcap": exit_mcap, "exit_reason": reason,
+                  "final_proceeds": round(p["sold_usd"] + max(proceeds, 0.0), 2),
+                  "outcome": round((p["sold_usd"] + max(proceeds, 0.0)) / p["stake"] - 1, 4),
+                  "age_min": round((time.time() - p["entered_ts"]) / 60.0, 1),
+                  "exited_ts": now_iso()})
+    trade.pop("entered_ts_epoch", None)
+    with open(TRADES, "a") as fh:
+        fh.write(json.dumps(trade) + "\n")
+    log("EXIT %s (%s) %s mcap=%.3f -> %+.1f%%" %
+        (p.get("symbol"), p["mint"][:8], reason, exit_mcap, 100 * trade["outcome"]))
+
+
+def main():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    state = load_state()
+    open_by_mint = {p["mint"]: p for p in state["open"]}
+    log("neargrad-trader up: progress>=%.2f stake=$%.0f grid_levels=%s maxAge=%.0fmin balance=$%.2f"
+        % (NG_PROGRESS, STAKE, [round(r, 1) for r in TRANCHE_LEVELS], NG_MAX_AGE_MIN, state["balance"]))
+    # First run: skip the backlog (entries price at the observed mcap; old rows misprice)
+    if not state.get("traj_pos") and os.path.exists(TRAJ):
+        state["traj_pos"] = os.path.getsize(TRAJ)
+        save_state(state)
+        log("first run: backlog skipped, pos=%d" % state["traj_pos"])
+    while True:
+        try:
+            rows, pos = new_rows_since(state)
+            state["traj_pos"] = pos
+            still_open = {}
+            for p in state["open"]:
+                still_open[p["mint"]] = p
+            for r in rows:
+                mint = r.get("mint")
+                prog = float(r.get("progress", 0) or 0)
+                mcap = float(r.get("mcap_sol", 0) or 0)
+                age = float(r.get("age_sec", 0) or 0)
+                p = still_open.get(mint)
+                if p is None:
+                    # candidate entry
+                    if (prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0
+                            and mint not in open_by_mint and state["balance"] >= STAKE):
+                        open_by_mint[mint] = {"mint": mint, "symbol": r.get("symbol"),
+                                              "entry_mcap": mcap, "entry_prog": prog,
+                                              "stake": STAKE, "sold_usd": 0.0,
+                                              "sold_levels": [], "peak_mcap": mcap,
+                                              "entered_ts": time.time(),
+                                              "entered_iso": now_iso()}
+                        state["balance"] -= STAKE
+                        still_open[mint] = open_by_mint[mint]
+                        jlog({"ts": now_iso(), "mint": mint, "symbol": r.get("symbol"),
+                              "progress": prog, "mcap_sol": mcap, "decision": "buy",
+                              "reason": None})
+                        log("BUY %s (%s) progress=%.2f mcap=%.2f SOL" %
+                            (r.get("symbol"), mint[:8], prog, mcap))
+                    continue
+                # --- track an open position ---
+                if mcap > 0:
+                    p["peak_mcap"] = max(p["peak_mcap"], mcap)
+                ratio = mcap / p["entry_mcap"] if (mcap and p["entry_mcap"]) else 0
+                # grid sell: one tranche per crossed level
+                for i, lvl in enumerate(TRANCHE_LEVELS):
+                    if i in p["sold_levels"] or ratio < lvl:
+                        continue
+                    proceeds = RISK_PER_TRADE * lvl * (1 - SLIPPAGE)
+                    p["sold_usd"] += proceeds
+                    p["sold_levels"].append(i)
+                    state["balance"] += proceeds
+                    jlog({"ts": now_iso(), "mint": mint, "symbol": p.get("symbol"),
+                          "decision": "sell_tranche", "level": lvl, "mcap_sol": mcap,
+                          "proceeds": round(proceeds, 2)})
+                    log("GRID SELL %s (%s) level %.2fx mcap=%.3f -> $%.2f" %
+                        (p.get("symbol"), mint[:8], lvl, mcap, proceeds))
+                # full-exit conditions
+                age_min = (time.time() - p["entered_ts"]) / 60.0
+                reason = None
+                if len(p["sold_levels"]) == len(TRANCHE_LEVELS):
+                    reason = "grid_done"
+                elif r.get("complete"):
+                    reason = "graduated"
+                elif age_min >= NG_MAX_AGE_MIN:
+                    reason = "max_age"
+                if reason and mcap > 0:
+                    close_position(state, p, mcap, reason)
+                    open_by_mint.pop(mint, None)
+                    still_open.pop(mint, None)
+            state["open"] = list(still_open.values())
+            save_state(state)
+        except Exception as e:
+            log("cycle error: %r" % (e,))
+        time.sleep(SCAN_CYCLE)
+
+
+if __name__ == "__main__":
+    main()
