@@ -42,10 +42,12 @@ def acquire_lock():
     now = time.time()
     try:
         age = now - os.path.getmtime(LOCK)
-        if age < 120:
+        if age < 600:
             with open(LOCK) as fh:
                 pid = fh.read().strip()
-            if pid and os.path.exists("/proc/" + pid) and age < 60:
+            # A live holder always wins (the edge monitor releases in finally;
+            # a dead pid means it crashed -> safe to steal).
+            if pid and os.path.exists("/proc/" + pid):
                 return False
     except FileNotFoundError:
         pass
@@ -103,10 +105,15 @@ def parse_card(rec):
             age_s = int(m.group(1))
             break
     mc = pos = pnl = None
-    m = re.search(r"MC \| \$([\d.,]+)(K|M?)", t)
+    m = re.search(r"MC \| \$([\d.,]+)\s*([KMB]?)", t)
     if m:
         val = float(m.group(1).replace(",", ""))
-        mc = val * {"": 1, "K": 1e3, "M": 1e6}[m.group(2)]
+        mult = {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2)]
+        mc = val * mult
+        # Sanity: a pump.fun callout MC below ~$500 almost certainly means the
+        # suffix was dropped or the field is not a token MC at all.
+        if mc < 500:
+            mc = None
     m = re.search(r"Position \| \$([\d.,]+)", t)
     if m:
         pos = float(m.group(1).replace(",", ""))
