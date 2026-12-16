@@ -166,13 +166,44 @@ async def main(handles):
                 await asyncio.sleep(3)
             await ev(SCROLL_BOTTOM)
             await asyncio.sleep(2)
-            r = await ev(CLICK_ROW + "'" + h.replace("'", "") + "')")
-            if r == "no-handle":
-                # lazy row below the fold: scroll and retry once
-                await ev(SCROLL_BOTTOM)
-                await asyncio.sleep(2)
+            r = "no-handle"
+            for attempt in range(3):
                 r = await ev(CLICK_ROW + "'" + h.replace("'", "") + "')")
-            print(h, "row:", r, flush=True)
+                if r == "clicked":
+                    break
+                if r == "no-handle":
+                    # virtualized lists unmount rows; the callout sampler may have
+                    # stolen the tab mid-cycle — re-verify, then try other scroll depths
+                    try:
+                        has = await ev("(()=>((/Followers/.test(document.body.innerText))?1:0))()")
+                    except Exception:
+                        has = None
+                    if has != 1:
+                        try:
+                            await ev(NAV)
+                        except Exception:
+                            pass
+                        await asyncio.sleep(6)
+                        for _ in range(3):
+                            try:
+                                has = await ev("(()=>((/Followers/.test(document.body.innerText))&&(/PnL/.test(document.body.innerText))?1:0))()")
+                            except Exception:
+                                has = None
+                            if has == 1:
+                                break
+                            try:
+                                await ev("(()=>{const f=(re)=>[...document.querySelectorAll('button,a,[role=tab],div,span')].find(e=>re.test((e.textContent||'').trim())&&e.children.length===0&&e.offsetParent!==null);const b=f(/^KOLs$/i)||f(/^kols/i);if(b)b.click();return b?1:0})()")
+                            except Exception:
+                                pass
+                            await asyncio.sleep(3)
+                        await ev(SCROLL_BOTTOM)
+                        await asyncio.sleep(2)
+                    else:
+                        # nudge scroll up (row just above the fold) or re-bottom
+                        off = 500 * (attempt + 1)
+                        await ev("(()=>{const sc=[...document.querySelectorAll('*')].filter(e=>e.scrollHeight>e.clientHeight+200&&e.clientHeight>300).sort((a,b)=>b.scrollHeight-a.scrollHeight)[0];if(sc)sc.scrollTop=Math.max(0,sc.scrollHeight-sc.clientHeight-%d);return 1})()" % off)
+                        await asyncio.sleep(2)
+            print(h, "row:", r, "(attempt %d)" % (attempt + 1), flush=True)
             if r != "clicked":
                 results.append({"handle": h, "error": r}); continue
             stats_ok = False
@@ -183,18 +214,24 @@ async def main(handles):
                     stats_ok = True; break
             if not stats_ok:
                 results.append({"handle": h, "error": "stats-timeout"}); continue
+            # grab the drawer's default view = ACTIVE POSITIONS (open positions
+            # are the better follow signal: KOL is still in the trade)
+            text_active = await ev(GRAB)
+            active = parse(text_active).get("history", []) if text_active and text_active != "NO_STATS" else []
             ch = await ev(CLICK_HISTORY)
             print(h, "history tab:", ch, flush=True)
             await asyncio.sleep(4)
             text = await ev(GRAB)
             if not text or text == "NO_STATS":
-                results.append({"handle": h, "error": "grab-failed"}); continue
+                results.append({"handle": h, "error": "grab-failed", "active": active}); continue
             rec = parse(text)
+            rec["active"] = active
             rec.update({"handle": h, "ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
                         "raw": text[:9000]})
             results.append(rec)
             print(h, "totalPnl", rec.get("totalPnl"), "sharpe", rec.get("sharpe"),
-                  "winDist", rec.get("winDist"), "history rows", len(rec.get("history", [])), flush=True)
+                  "winDist", rec.get("winDist"), "active", len(active),
+                  "history rows", len(rec.get("history", [])), flush=True)
         with open(OUT, "a") as fh:
             for rec in results:
                 fh.write(json.dumps(rec) + "\n")
