@@ -82,10 +82,21 @@ def try_relogin():
 
 
 def scan_running():
-    """True if another axiom_kol_scan.py process is alive (manual run, stale daemon)."""
+    """True if another process is executing axiom_kol_scan.py as its script arg.
+    pgrep -f alone false-positives on shell wrappers whose command string merely
+    mentions the filename; compare argv basenames exactly instead."""
     try:
-        r = subprocess.run(["pgrep", "-f", "axiom_kol_scan.py"], capture_output=True, text=True, timeout=10)
-        return bool(r.stdout.split())
+        for p in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                parts = open(p, "rb").read().split(b"\0")
+            except OSError:
+                continue
+            if not parts or not parts[0].endswith(b"python"):
+                continue
+            for x in parts[1:]:
+                if os.path.basename(x.decode("utf-8", "replace")) == "axiom_kol_scan.py":
+                    return True
+        return False
     except Exception:
         return False
 
