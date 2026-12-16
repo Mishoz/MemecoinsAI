@@ -52,6 +52,18 @@ CLICK_HISTORY = """(()=>{const els=[...document.querySelectorAll('div,span,butto
 
 GRAB = """(()=>{const t=document.body.innerText;const i=t.indexOf('Total Pnl');if(i<0)return 'NO_STATS';return t.slice(Math.max(0,i-400),i+9000)})()"""
 
+def stats_fields(s):
+    """Pull totalPnl + sharpe out of the WAIT_STATS text string."""
+    out = {}
+    if not s or s == "no-stats":
+        return out
+    m = re.search(r"Total Pnl\s*([+-]\$?[\d.,]+[KMB]*)", s)
+    if m: out["totalPnl"] = m.group(1)
+    m = re.search(r"Sharpe\s*([\d.]+)", s)
+    if m: out["sharpe"] = float(m.group(1))
+    return out
+
+
 def parse(text):
     """Parse drawer text dump into performance + history rows."""
     out = {}
@@ -60,7 +72,7 @@ def parse(text):
     m = re.search(r"Realized PNL\s*\n?\s*([+-][\d.,]+[KMB]?)", text)
     out["realizedPnl"] = m.group(1) if m else None
     m = re.search(r"Sharpe\s*\n?\s*([\d.]+)", text)
-    out["sharpe"] = m.group(1) if m else None
+    out["sharpe"] = float(m.group(1)) if m else None
     m = re.search(r"Total TXNS\s*\n?\s*([\d.,K]+)\s*\n?\s*([\d.,K]+)\s*\n?\s*/\s*\n?\s*([\d.,K]+)", text)
     out["txns"] = {"total": m.group(1), "a": m.group(2), "b": m.group(3)} if m else None
     # win distribution: >500% / 200~500 / 0~200 / 0~-50 / < -50 counts
@@ -207,13 +219,15 @@ async def main(handles):
             if r != "clicked":
                 results.append({"handle": h, "error": r}); continue
             stats_ok = False
+            last_stats = None
             for _ in range(8):
                 await asyncio.sleep(2)
                 s = await ev(WAIT_STATS)
                 if s and s != "no-stats":
-                    stats_ok = True; break
+                    stats_ok = True; last_stats = s; break
+            sf = stats_fields(last_stats)
             if not stats_ok:
-                results.append({"handle": h, "error": "stats-timeout"}); continue
+                results.append({"handle": h, "error": "stats-timeout", **sf}); continue
             # grab the drawer's default view = ACTIVE POSITIONS (open positions
             # are the better follow signal: KOL is still in the trade)
             text_active = await ev(GRAB)
@@ -223,11 +237,11 @@ async def main(handles):
             await asyncio.sleep(4)
             text = await ev(GRAB)
             if not text or text == "NO_STATS":
-                results.append({"handle": h, "error": "grab-failed", "active": active}); continue
+                results.append({"handle": h, "error": "grab-failed", "active": active, **sf}); continue
             rec = parse(text)
             rec["active"] = active
             rec.update({"handle": h, "ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
-                        "raw": text[:9000]})
+                        "raw": text[:9000], **{k: v for k, v in sf.items() if rec.get(k) is None}})
             results.append(rec)
             print(h, "totalPnl", rec.get("totalPnl"), "sharpe", rec.get("sharpe"),
                   "winDist", rec.get("winDist"), "active", len(active),
