@@ -143,3 +143,31 @@ This complements the per-KOL edge panels: panels measure WHO is profitable
 (30-day windows); the call feed measures WHAT is being bought RIGHT NOW.
 Next: accumulate ≥100 scored calls, then test a follow-the-call entry rule
 (buy at call MC, exit at +X %) against the early/final outcome distribution.
+## Coverage fix + full-leaderboard scan (2026-12-16 09:38 EET)
+
+The "8 KOLs" cap was ours, not Axiom's: MAX_KOLS=8 in the scanner AND a 2400-char
+parse window that truncated the leaderboard after 8 entries. Fixed: window 6000,
+monitor argv 20, scroll-to-bottom before parse, Edge-toggle wait/retry polling,
+per-KOL 3-attempt loop. The leaderboard genuinely holds 16-17 KOLs (the earlier
+"322 rows" probe counted nav/menu elements; scrolling grows the scroller but not
+the rank blocks).
+
+Full 16-KOL scan result (axiom_kol_edges_20261216_093852.json):
+- RANKS 1-8 FULLY POPULATED (first time all top-8 have edge data in one snapshot):
+  1 @kv4rl          -6.20/trade  Wood   0.73x  WR 34.8%  MaxDD -1.12K
+  2 @tibbiracer     -0.04/trade  Bronze 0.95x  WR 85.1%  MaxDD -39.95
+  3 @surveillor    +31.37/trade  Demon  6.71x  WR 70.4%  MaxDD -1.35K  <-- strongest
+  4 @ogle           +1.44/trade  Demon  1.14x  WR 60.0%  MaxDD -375
+  5 @DumbCrayonEater +5.78/trade Demon  1.65x  WR 54.7%  MaxDD -1.55K
+  6 @unipcs         +2.59/trade  Demon  1.74x  WR 98.9%  MaxDD -2.32K
+  7 @panceramic     +1.68/trade  Demon  1.09x  WR 23.7%  MaxDD -1.1K
+  8 @AvgJoesCrypto  -1.95/trade  Wood   0.46x  WR 53.1%  MaxDD -347
+- 9 @Moneylord: partial panel (pf 0.12x, WR 25%, MaxDD -226) but perTrade null
+  = "too few closed trades to call" state, not a scrape failure.
+- Ranks 10-17 (RugDalio, brrrgrrrz, trencHog8, pedrigavifrenki, moom123,
+  Natan_benish, Salem1299534 + rank-9 gap): no Edge Analysis data - low-ranked
+  KOLs without enough closed trades, plus 3 handle-not-found (row virtualization).
+
+Demon-tagged with per-trade edge >= +1: surveillor (+31.37), DumbCrayonEater
+(+5.78), unipcs (+2.59), panceramic (+1.68), ogle (+1.44). surveillor's value
+matches the independent computer-use read (+31.37/6.71x/70.4%) - cross-validated.
