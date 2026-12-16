@@ -253,33 +253,50 @@ def main():
                 log("cycle: %d cards, %d new tracked, open=%d confirmed_total=%d"
                     % (len(rows), new, len(state["open"]), len(state["confirmed"])))
 
-            # outcome tracking for confirmed tokens
+            # outcome tracking for confirmed tokens (survives open-eviction)
             pend = state.setdefault("outcome_pending", {})
+            conf_mc_by_mint = {}
+            if os.path.exists(CONFIRMED):
+                with open(CONFIRMED) as fh:
+                    for line in fh:
+                        try:
+                            r = json.loads(line)
+                            conf_mc_by_mint[r["mint"]] = r.get("conf_mc")
+                        except Exception:
+                            pass
             for mint in list(conf_set):
-                if mint in state["open"] and state["open"][mint].get("conf_ts"):
+                o = state["open"].get(mint)
+                if o and o.get("conf_ts") and mint not in pend:
                     conf_ts = datetime.fromisoformat(
-                        state["open"][mint]["conf_ts"].replace("Z", "+00:00")).timestamp()
-                    rec = pend.setdefault(mint, {"conf_ts": conf_ts, "done": []})
-                    conf_mc = state["open"][mint]["conf_mc"]
-                    for h in OUTCOME_AT_H:
-                        if h in rec["done"]:
-                            continue
-                        age_h = (now - conf_ts) / 3600.0
-                        if age_h >= h:
-                            fdv = fetch_fdv(mint)
-                            if fdv:
-                                rec["done"].append(h)
-                                with open(OUTCOMES, "a") as fh:
-                                    fh.write(json.dumps({
-                                        "ts": now_iso(), "mint": mint, "conf_mc": conf_mc,
-                                        "fdv": fdv, "at_h": h,
-                                        "ratio": round(fdv / conf_mc, 4) if conf_mc else None,
-                                    }) + "\n")
-                            break  # one fetch per cycle per token
-                if len(pend) > 3000:
-                    for m in list(pend)[:  len(pend) - 3000]:
-                        if all(h in pend[m]["done"] for h in OUTCOME_AT_H):
-                            pend.pop(m, None)
+                        o["conf_ts"].replace("Z", "+00:00")).timestamp()
+                    pend[mint] = {"conf_ts": conf_ts, "conf_mc": o.get("conf_mc"),
+                                  "done": []}
+                rec = pend.get(mint)
+                if not rec or "conf_ts" not in rec:
+                    continue
+                conf_mc = rec.get("conf_mc") or conf_mc_by_mint.get(mint)
+                for h in OUTCOME_AT_H:
+                    if h in rec["done"]:
+                        continue
+                    age_h = (now - rec["conf_ts"]) / 3600.0
+                    if age_h >= h:
+                        fdv = fetch_fdv(mint)
+                        if fdv:
+                            rec["done"].append(h)
+                            with open(OUTCOMES, "a") as fh:
+                                fh.write(json.dumps({
+                                    "ts": now_iso(), "mint": mint, "conf_mc": conf_mc,
+                                    "fdv": fdv, "at_h": h,
+                                    "ratio": round(fdv / conf_mc, 4) if conf_mc else None,
+                                }) + "\n")
+                            log("OUTCOME %s @+%.0fh conf_mc=%s fdv=%s ratio=%s"
+                                % (mint[:8], h, conf_mc, fdv,
+                                   round(fdv / conf_mc, 3) if conf_mc else None))
+                        break  # one fetch per cycle per token
+            if len(pend) > 3000:
+                for m in list(pend)[: len(pend) - 3000]:
+                    if all(h in pend[m]["done"] for h in OUTCOME_AT_H):
+                        pend.pop(m, None)
             save_state(state)
         except Exception as e:
             log("cycle error: %r" % (e,))
