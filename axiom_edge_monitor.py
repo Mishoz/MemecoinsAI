@@ -82,8 +82,8 @@ def try_relogin():
 
 
 def run_scan():
-    r = subprocess.run([sys.executable, os.path.join(HERMES, "axiom_kol_scan.py"), "8"],
-                       capture_output=True, text=True, timeout=420)
+    r = subprocess.run([sys.executable, os.path.join(HERMES, "axiom_kol_scan.py"), "20"],
+                       capture_output=True, text=True, timeout=900)
     out = (r.stdout or "") + (r.stderr or "")
     lines = [l for l in out.splitlines() if l.strip()]
     log("scan exit=%s; %s" % (r.returncode, lines[-1][:160] if lines else "no output"))
