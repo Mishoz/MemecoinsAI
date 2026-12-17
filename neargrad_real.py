@@ -178,7 +178,14 @@ def close_position(state, key, p, exit_mcap, reason):
                              "mcap_sol": exit_mcap, "tokens_sold": tokens_left,
                              "expected_sol": round(float((order or {}).get("outAmount") or 0) / 1e9, 4),
                              "tx": sig}
-    p["receipt"].setdefault("totals", {})["net_pnl"] = None  # reconciled from wallet deltas in REAL mode
+    tot = p["receipt"].setdefault("totals", {})
+    exp = sum((s.get("expected_sol") or 0) for s in p["receipt"]["sells"]) + (p["receipt"]["final"].get("expected_sol") or 0)
+    tot["expected_sol_total"] = round(exp, 5)
+    tot["net_pnl_sol"] = round(exp - p["stake_sol"], 5)
+    tot["net_pnl"] = tot["net_pnl_sol"]  # REAL mode reconciles this from wallet-balance deltas
+    jlog({"ts": now_iso(), "decision": "close", "mint": p["mint"], "symbol": p.get("symbol"),
+          "reason": reason, "expected_sol_total": tot["expected_sol_total"],
+          "net_pnl_sol": tot["net_pnl_sol"]})
     trade = {k: v for k, v in p.items() if k != "receipt"}
     trade.update({"exit_reason": reason, "exit_mcap": exit_mcap,
                   "exited_ts": now_iso(), "receipt": p["receipt"]})
