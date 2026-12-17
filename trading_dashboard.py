@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""MemecoinsAI live trading dashboard — custom build, standalone.
+
+Correct accounting:
+  equity = cash balance + remaining cost of open positions (stake - sold_usd)
+  realized pnl = sum(recovery - stake) over closed trades
+  Grid-tranche credits already land in the cash balance, so counting FULL
+  stakes as "deployed" double-counted them — that was the
+  "100% win rate but negative balance" paradox.
+
+Stdlib only. Port 8660. Light professional theme.
+"""
+import json, os, subprocess, time, statistics, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+DATA = "/home/nikiy/Documents/AI WORK/Projects/MemecoinsAI/data"
+START = 10000.0
+STARTS = {"neargrad_tax": 100.0, "neargrad_v2": 100.0}   # per-book starting capital overrides
+PORT = 8660
+
+BOOKS = [
+    ("neargrad", "Neargrad grid", "neargrad_state.json", "neargrad_trades.jsonl"),
+    ("neargrad_tax", "Neargrad $100+tax", "neargrad_tax_state.json", "neargrad_tax_trades.jsonl"),
+    ("neargrad_v2", "Neargrad v2 (≥85%)", "neargrad_v2_state.json", "neargrad_v2_trades.jsonl"),
+]
+LOTTERIES = [
+    ("lottery_trades.jsonl", "Unfiltered lottery"),
+    ("lottery_filtered_trades.jsonl", "Filtered >=40 SOL"),
+]
+
+_cache = {"report": None, "ts": 0, "lottery": None, "lot_ts": 0, "units": None, "units_ts": 0}
+
+
+def recovery(t):
+    for k in ("final_proceeds", "proceeds"):
+        v = t.get(k)
+        if v is not None:
+            return float(v)
+    return 0.0
+
+
+def book_report(name, label, state_f, trades_f):
+    rep = {"name": name, "label": label, "balance": None, "deployed": 0.0,
+           "equity": None, "pnl_pct": None, "realized": 0.0,
+           "n_open": 0, "n_closed": 0, "win_pct": None, "avg": None,
+           "median": None, "best": None, "worst": None, "open": [], "recent": None}
+    try:
+        st = json.load(open(os.path.join(DATA, state_f)))
+        cash = float(st.get("balance", 0))
+        opens = st.get("open") or []
+        deployed = 0.0
+        for o in opens:
+            stake = float(o.get("stake") or 0)
+            sold = float(o.get("sold_usd") or 0)
+            deployed += max(stake - sold, 0.0)
+        rep["balance"] = round(cash, 2)
+        rep["deployed"] = round(deployed, 2)
+        rep["equity"] = round(cash + deployed, 2)
+        rep["pnl_pct"] = round((cash + deployed) / STARTS.get(name, START) * 100 - 100, 1)
+        rep["n_open"] = len(opens)
+        for o in opens[:40]:
+            sym = o.get("symbol") or o.get("sym") or o.get("ticker") or "?"
+            age_h = None
+            ts = o.get("entered_ts") or o.get("ts") or o.get("entered_epoch") or 0
+            try:
+                ts = float(ts)
+                if ts > 1e12:
+                    ts /= 1000.0
+                age_h = round((time.time() - ts) / 3600, 1)
+            except Exception:
+                pass
+            item = {"sym": sym,
+                    "cost": round(max(float(o.get("stake") or 0) - float(o.get("sold_usd") or 0), 0), 2),
+                    "age_h": age_h, "mint": o.get("mint")}
+            if name == "kol_follow":
+                item["handle"] = o.get("handle")
+                item["sharpe"] = o.get("kol_sharpe")
+            if name == "callout_follow":
+                item["caller"] = o.get("caller")
+            rep["open"].append(item)
+    except Exception as e:
+        rep["error"] = str(e)
+    try:
+        rets, realized, recent = [], 0.0, []
+        with open(os.path.join(DATA, trades_f)) as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    t = json.loads(line)
+                except Exception:
+                    continue
+                stake = float(t.get("stake") or 0)
+                if not stake:
+                    continue
+                rec = recovery(t)
+                r = (rec / stake - 1) * 100
+                realized += rec - stake
+                rets.append(r)
+                sym = t.get("symbol") or t.get("sym") or t.get("ticker") or "?"
+                if name == "neargrad":
+                    ent, ex, unit = t.get("entry_mcap"), t.get("exit_mcap"), "SOL"
+                elif name == "traction":
+                    ent, ex, unit = t.get("entry_mc"), t.get("exit_fdv"), "$"
+                else:
+                    ent, ex, unit = t.get("entry_mc"), t.get("exit_mc"), "$"
+                recent.append({"sym": sym, "ret": round(r, 1), "reason": t.get("exit_reason"),
+                               "ts": t.get("exited_ts"), "mint": t.get("mint"),
+                               "entry_mc": ent, "exit_mc": ex, "unit": unit,
+                               "age_min": t.get("age_min"),
+                               "receipt": t.get("receipt")})
+        rep["n_closed"] = len(rets)
+        rep["realized"] = round(realized, 2)
+        if rets:
+            rep["win_pct"] = round(sum(1 for x in rets if x > 0) / len(rets) * 100, 1)
+            rep["avg"] = round(statistics.mean(rets), 1)
+            rep["median"] = round(statistics.median(rets), 1)
+            rep["best"] = round(max(rets), 1)
+            rep["worst"] = round(min(rets), 1)
+        recent.sort(key=lambda x: str(x.get("ts") or ""), reverse=True)
+        rep["recent"] = recent[:6]
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        rep["error"] = (rep.get("error") or "") + " trades:" + str(e)
+    return rep
+
+
+def lottery_stats():
+    now = time.time()
+    if _cache["lottery"] and now - _cache["lot_ts"] < 60:
+        return _cache["lottery"]
+    out = []
+    for fname, label in LOTTERIES:
+        row = {"label": label, "n": 0, "total": 0.0, "win_pct": None}
+        try:
+            wins = total = 0.0
+            n = 0
+            with open(os.path.join(DATA, fname)) as fh:
+                for line in fh:
+                    if '"pnl"' not in line:
+                        continue
+                    try:
+                        t = json.loads(line)
+                    except Exception:
+                        continue
+                    o = t.get("pnl")
+                    if o is None:
+                        continue
+                    n += 1
+                    total += o
+                    if o > 0:
+                        wins += 1
+            row["n"] = n
+            row["total"] = round(total)
+            row["win_pct"] = round(wins / n * 100, 1) if n else None
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            row["error"] = str(e)
+        out.append(row)
+    _cache["lottery"] = out
+    _cache["lot_ts"] = now
+    return out
+
+
+def daemon_status():
+    now = time.time()
+    if _cache["units"] and now - _cache["units_ts"] < 30:
+        return _cache["units"]
+    try:
+        r = subprocess.run(["systemctl", "--user", "list-units", "hermes-*", "--type=service",
+                            "--all", "--no-pager", "--plain", "--no-legend"],
+                           capture_output=True, text=True, timeout=15)
+        active, failed, names = 0, [], []
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            names.append(parts[0])
+            if parts[2] == "active" and "running" in line:
+                active += 1
+            if parts[2] == "failed":
+                failed.append(parts[0])
+        res = {"total": len(names), "active": active, "failed": failed}
+    except Exception as e:
+        res = {"total": 0, "active": 0, "failed": [], "error": str(e)}
+    _cache["units"] = res
+    _cache["units_ts"] = now
+    return res
+
+
+def build_report():
+    books = [book_report(*b) for b in BOOKS]
+    recent_all = []
+    for b in books:
+        for t in (b.get("recent") or []):
+            recent_all.append({"book": b["label"], **t})
+    recent_all.sort(key=lambda x: str(x.get("ts") or ""), reverse=True)
+    tot_eq = sum(b["equity"] or 0 for b in books)
+    tot_cash = sum(b["balance"] or 0 for b in books)
+    tot_dep = sum(b["deployed"] or 0 for b in books)
+    base = sum(STARTS.get(b[0], START) for b in BOOKS)
+    return {
+        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "books": books,
+        "lotteries": lottery_stats(),
+        "daemons": daemon_status(),
+        "recent": recent_all[:15],
+        "base": base,
+        "totals": {"equity": round(tot_eq, 2), "cash": round(tot_cash, 2),
+                   "deployed": round(tot_dep, 2),
+                   "pnl_pct": round(tot_eq / base * 100 - 100, 1)},
+    }
+
+
+_chart_cache = {}  # mint -> (ts, payload); TTL 600s to respect GeckoTerminal/DexScreener rate limits
+
+
+def token_chart(mint):
+    now = time.time()
+    hit = _chart_cache.get(mint)
+    if hit and now - hit[0] < _chart_ttl(hit[1]):
+        return hit[1]
+    payload = {"error": "unavailable"}
+    try:
+        req = urllib.request.Request(
+            "https://api.dexscreener.com/tokens/v1/solana/" + mint,
+            headers={"User-Agent": "memecoinsai-dashboard/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            pairs = json.loads(r.read())
+        pairs = [p for p in pairs if p.get("chainId") == "solana" and p.get("pairAddress")]
+        if pairs:
+            best = max(pairs, key=lambda p: (p.get("liquidity") or {}).get("usd") or 0)
+            pool = best.get("pairAddress")
+            sym = (best.get("baseToken") or {}).get("symbol") or ""
+            req2 = urllib.request.Request(
+                "https://api.geckoterminal.com/api/v2/networks/solana/pools/"
+                + pool + "/ohlcv/hour?limit=48&currency=usd",
+                headers={"User-Agent": "memecoinsai-dashboard/1.0", "Accept": "application/json"})
+            with urllib.request.urlopen(req2, timeout=12) as r2:
+                ohlcv = json.loads(r2.read())
+            attrs = ((ohlcv.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+            candles = [[int(a[0]), float(a[1]), float(a[2]), float(a[3]), float(a[4])]
+                       for a in attrs if a and len(a) >= 5]
+            candles.sort(key=lambda c: c[0])
+            payload = {"mint": mint, "symbol": sym, "pool": pool, "candles": candles}
+            if not candles:
+                payload = {"error": "no candles"}
+    except Exception as e:
+        payload = {"error": str(e)[:80]}
+    _chart_cache[mint] = (now, payload)
+    return payload
+
+
+def _chart_ttl(payload):
+    return 60 if payload.get("error") else 600
+
+
+def get_report():
+    now = time.time()
+    if _cache["report"] and now - _cache["ts"] < 15:
+        return _cache["report"]
+    rep = build_report()
+    _cache["report"] = rep
+    _cache["ts"] = now
+    return rep
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MemecoinsAI — Live Trading</title>
+<style>
+:root{--bg:#000000;--card:#101214;--line:#23262B;--ink:#E8EAED;--dim:#8B949E;
+--teal:#2DD4BF;--up:#4ADE80;--dn:#F87171;--warn:#FBBF24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:14px/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+-webkit-font-smoothing:antialiased}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;
+display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+.logo{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#0D9488,#2DD4BF);
+display:flex;align-items:center;justify-content:center;color:#00110E;font-weight:800;font-size:13px}
+h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px}
+h1 span{color:var(--teal)}
+#meta{margin-left:auto;color:var(--dim);font-size:12px;text-align:right}
+main{padding:18px;max-width:1180px;margin:0 auto}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tile .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:600}
+.tile .v{font-size:24px;font-weight:800;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.book{border-top:3px solid var(--teal)}
+.book h2{margin:0;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px;
+display:flex;justify-content:space-between;align-items:center}
+.pill{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px}
+.pill.up{background:#052E1B;color:var(--up)}.pill.dn{background:#3B0D0D;color:var(--dn)}
+.pill.flat{background:#1B1E23;color:var(--dim)}
+.eq{font-size:27px;font-weight:800;margin:8px 0 4px}
+.sub{color:var(--dim);font-size:12px}
+.bar{height:7px;border-radius:99px;background:#1B1E23;margin:10px 0 4px;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#0D9488,#2DD4BF)}
+.barlabel{color:var(--dim);font-size:11px;margin-bottom:8px}
+.kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #1B1E23;font-size:13px}
+.kv:last-child{border-bottom:none}
+.kv .l{color:var(--dim)}
+.up{color:var(--up)}.dn{color:var(--dn)}.warn{color:var(--warn)}
+.sec{margin-top:18px}
+.sec>h2{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px;margin:0 0 8px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--dim);text-align:left;font-weight:600;font-size:11px;text-transform:uppercase;
+letter-spacing:.5px;padding:6px;border-bottom:1px solid var(--line)}
+td{padding:7px 6px;border-bottom:1px solid #1B1E23}
+tr:last-child td{border-bottom:none}
+.foot{color:var(--dim);font-size:11px;margin:22px 0 10px;text-align:center}
+.err{color:var(--warn);font-size:11px;font-weight:600}
+</style></head><body>
+<header><div class="logo">M</div><h1>Memecoins<span>AI</span> — Live Trading</h1>
+<div id="meta">loading…</div></header>
+<main>
+<div class="strip" id="strip"></div>
+<div class="grid" id="books"></div>
+<div class="sec"><h2>Pump.fun launch lotteries (live-forward baselines)</h2>
+<div class="card" id="lottery"></div></div>
+<div class="sec"><h2>Recent closes</h2><div class="card" style="padding:8px 12px">
+<table id="recent"><tbody><tr><td>—</td></tr></tbody></table></div></div>
+<div class="sec"><h2>Daemon fleet</h2><div class="card" id="fleet"></div></div>
+<div class="foot" id="foot"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const chartCache={};
+const openKeys=new Set();
+const cls=v=>v==null?"":(v>0.05?"up":(v<-0.05?"dn":""));
+const sign=v=>v==null?"—":(v>0?"+":"")+v;
+const money=v=>v==null?"—":"$"+Number(v).toLocaleString("en-US",{maximumFractionDigits:0});
+const money2=v=>v==null?"—":"$"+Number(v).toLocaleString("en-US",{maximumFractionDigits:2});
+function pill(v){const c=v==null?"flat":(v>0.05?"up":(v<-0.05?"dn":"flat"));
+return `<span class="pill ${c}">${sign(v)}%</span>`}
+function kv(l,v,c){return `<div class="kv"><span class="l">${l}</span><span class="${c||""}">${v}</span></div>`}
+function render(r){
+ $("meta").innerHTML=`updated ${r.ts}<br>refreshes every 20s`;
+ const t=r.totals;
+ $("strip").innerHTML=`
+ <div class="tile"><div class="k">Total equity</div><div class="v ${cls(t.pnl_pct)}">${money(t.equity)}</div>
+ <div class="sub">${r.books.length>1?`across ${r.books.length} paper books`:"paper trading book"}</div></div>
+ <div class="tile"><div class="k">Total P&L</div><div class="v ${cls(t.pnl_pct)}">${sign(t.pnl_pct)}%</div>
+ <div class="sub">vs $${(r.base||10100).toLocaleString()} starting capital</div>
+ <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(t.cash)}</div>
+ <div class="sub">free to deploy</div></div>
+ <div class="tile"><div class="k">Deployed</div><div class="v">${money(t.deployed)}</div>
+ <div class="sub">open positions at remaining cost</div></div>`;
+ let bh="";
+ for(const b of r.books){
+  const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
+  bh+=`<div class="card book"><h2>${b.label}${b.error?` <span class="err">⚠ data</span>`:""}</h2>
+  <div class="eq ${cls(b.pnl_pct)}">${money(b.equity)}</div>
+  ${pill(b.pnl_pct)} <span class="sub">equity vs $10,000 start</span>
+  <div class="bar"><i style="width:${depPct}%"></i></div>
+  <div class="barlabel">${money(b.deployed)} deployed (${depPct}%) · ${money(b.balance)} cash</div>
+  ${kv("Realized P&L",(b.realized>0?"+":"")+money2(b.realized),cls(b.realized))}
+  ${kv("Win rate",b.win_pct==null?"—":b.win_pct+"%")}
+  ${kv("Closed trades",b.n_closed)}
+  ${kv("Open",b.n_open+" positions")}
+  ${kv("Best / worst",b.best==null?"—":sign(b.best)+"% / "+sign(b.worst)+"%")}
+  </div>`;
+ }
+ $("books").innerHTML=bh;
+ let lh="";
+ for(const l of r.lotteries){
+  lh+=kv(l.label,`n=${l.n.toLocaleString()} · realized ${money(l.total)} · win ${l.win_pct==null?"—":l.win_pct+"%"}`);
+ }
+ $("lottery").innerHTML=lh;
+ const mc=(v,u)=>{if(v==null)return"—";if(u==="SOL")return Math.round(v).toLocaleString("en-US")+" SOL";v=Math.round(v);const a=Math.abs(v);if(a>=1e9)return"$"+(v/1e9).toFixed(1)+"B";if(a>=1e6)return"$"+(v/1e6).toFixed(1)+"M";if(a>=1e3)return"$"+(v/1e3).toFixed(1)+"K";return"$"+v};
+ const dexLink=(sym,m)=>m?`<a href="https://dexscreener.com/solana/${m}" target="_blank" rel="noopener" style="color:var(--teal);text-decoration:none;font-weight:600">${sym} ↗</a>`:(sym||"?");
+ const rcptHtml=(x,i)=>{const r=x.receipt;if(!r)return"";const e=r.entry||{};
+  const sells=(r.sells||[]).map(s=>`<tr><td>${s.level.toFixed?s.level.toFixed(2):s.level}x</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${s.gross.toFixed(2)}</td><td>$${s.tax.toFixed(3)}</td><td>$${s.slippage.toFixed(3)}</td><td><b>$${s.net.toFixed(2)}</b></td></tr>`).join("");
+  const f=r.final||{},t=t2(x);
+  function t2(x){return (x.receipt&&x.receipt.totals)||{};}
+  const tt=t||{};
+  return `<div style="padding:10px 16px">
+  <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${(r.final||{}).ts_iso||""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
+  <table style="width:100%;font-size:12px"><tbody>
+  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${mc(e.mcap_sol,"SOL")}</td><td>progress ${Math.round((e.progress||0)*100)}%</td><td>stake $${e.stake}</td><td>buy tax $${(e.buy_tax||0).toFixed(2)}</td><td><b>cost $${e.total_cost}</b></td></tr>
+  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
+  <tr><td style="color:var(--dim);padding-top:6px">EXIT ${f.reason||""} ${f.ts_iso||""}</td><td>${f.mcap_sol!=null?mc(f.mcap_sol,"SOL"):"—"}</td><td>gross $${(f.gross||0).toFixed(2)}</td><td>tax $${(f.tax||0).toFixed(3)}</td><td>slip $${(f.slippage||0).toFixed(3)}</td><td><b>net $${(f.net||0).toFixed(2)}</b></td></tr>
+  <tr><td colspan="6" style="padding-top:8px">taxes paid <b>$${(tt.taxes_paid||0).toFixed(2)}</b> · slippage <b>$${(tt.slippage_cost||0).toFixed(2)}</b> · net received <b>$${(tt.net_received||0).toFixed(2)}</b> · cost <b>$${tt.total_cost}</b> → <b class="${(tt.net_pnl||0)>=0?"up":"dn"}">${sign(tt.net_pnl||0)}$${(tt.net_pnl||0).toFixed(2)} (${sign(tt.pnl_pct||0)}%)</b> · held ${x.age_min!=null?x.age_min+" min":"?"}</td></tr>
+  </tbody></table></div>`};
+ let rh="<tr><th>Token</th><th>Book</th><th>Entry MC</th><th>Exit MC</th><th>Result</th><th>Exit</th><th></th></tr>";
+ r.recent.forEach((x,i)=>{
+  rh+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${x.book}</td><td>${mc(x.entry_mc,x.unit)}</td><td>${mc(x.exit_mc,x.unit)}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td>${x.receipt?`<button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button>`:""}</td></tr>`;
+  if(x.receipt)rh+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;
+ });
+ $("recent").innerHTML=rh;
+ const fmtP=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(2)+"K":"$"+(v>=1?v.toFixed(2):v.toFixed(5));
+ function drawChart(d,i,entryIso,exitIso){
+  if(!d||d.error||!d.candles||d.candles.length<2)
+   return `<div class="sub" style="padding:6px 0">chart unavailable${d&&d.error?" ("+d.error+")":""} — <a href="https://dexscreener.com/solana/${d&&d.mint||""}" target="_blank" rel="noopener" style="color:var(--teal)">open on DexScreener ↗</a></div>`;
+  const W=760,H=210,PL=10,PR=10,PT=16,PB=20,cs=d.candles;
+  let lo=Math.min.apply(null,cs.map(c=>c[3])),hi=Math.max.apply(null,cs.map(c=>c[2]));
+  if(hi===lo){hi=lo*1.02+1e-9;lo=lo*0.98;}
+  const pad=(hi-lo)*0.10;hi+=pad;lo=Math.max(0,lo-pad);
+  const X=k=>PL+(W-PL-PR)*k/(cs.length-1),Y=v=>PT+(H-PT-PB)*(1-(v-lo)/(hi-lo));
+  const pts=cs.map((c,k)=>X(k).toFixed(1)+","+Y(c[4]).toFixed(1)).join(" ");
+  const area=PL+","+(H-PB)+" "+pts+" "+(W-PR)+","+(H-PB);
+  let gl="";
+  for(const f of [0.25,0.5,0.75]){const v=lo+(hi-lo)*f,y=Y(v);
+   gl+=`<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W-PR}" y2="${y.toFixed(1)}" stroke="#1B1E23"/><text x="${PL+3}" y="${(y-3).toFixed(1)}" fill="#8B949E" font-size="9">${fmtP(v)}</text>`;}
+  const tl=s=>`${s.getUTCMonth()+1}/${s.getUTCDate()} ${String(s.getUTCHours()).padStart(2,"0")}h`;
+  const t0=new Date(cs[0][0]*1000),t1=new Date(cs[cs.length-1][0]*1000);
+  let marks="";
+  const mark=(iso,label,color)=>{if(!iso)return;const ms=Date.parse(iso);if(isNaN(ms))return;
+   let bi=-1,bd=1e18;cs.forEach((c,k)=>{const dd=Math.abs(c[0]*1000-ms);if(dd<bd){bd=dd;bi=k;}});
+   if(bi<0||bd>5*3600*1000)return;
+   const x=X(bi);
+   marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
+  try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
+  return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
+  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — hourly price, last 48h</span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+  <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
+  ${gl}<polygon points="${area}" fill="url(#g${i})" opacity="0.22"/><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/>${marks}
+  </svg></div>`;
+ }
+ async function loadChart(i){
+  const el=document.getElementById("chart-"+i);if(!el)return;
+  const mint=el.dataset.mint;if(!mint){el.innerHTML='<div class="sub">no token address — chart unavailable</div>';return;}
+  if(chartCache[mint]){el.innerHTML=chartCache[mint];return;}
+  el.innerHTML='<div class="sub">loading price chart…</div>';
+  try{
+   const r=await fetch("/api/chart?mint="+encodeURIComponent(mint));const d=await r.json();
+   const html=drawChart(d,i,el.dataset.entry,el.dataset.exit);
+   el.innerHTML=html;chartCache[mint]=html;
+  }catch(e){el.innerHTML='<div class="sub">chart fetch failed</div>';}
+ }
+ document.querySelectorAll(".rbtn").forEach(b=>b.onclick=()=>{
+  const i=b.dataset.r,row=document.getElementById("rc-"+i);
+  const open=row.style.display!=="none";
+  row.style.display=open?"none":"";b.textContent=open?"Receipt ▸":"Receipt ▾";
+  const key=row.getAttribute("data-key")||i;
+  if(open)openKeys.delete(key);else{openKeys.add(key);loadChart(i);}
+ });
+ document.querySelectorAll("#recent tr[id^='rc-']").forEach(row=>{
+  const key=row.getAttribute("data-key");
+  if(key&&openKeys.has(key)){row.style.display="";
+   const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
+   if(b)b.textContent="Receipt ▾";loadChart(i);}
+ });
+ const d=r.daemons;
+ $("fleet").innerHTML=`${kv("Units loaded",d.total)}${kv("Active",d.active,"up")}${kv("Failed",d.failed.length,d.failed.length?"dn":"up")}
+ ${d.failed.length?`<div class="sub">failed: ${d.failed.join(", ")}</div>`:""}`;
+ $("foot").textContent="MemecoinsAI custom dashboard · fake money only · equity = cash + remaining position cost";
+}
+async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
+tick();setInterval(tick,20000);
+</script></body></html>
+"""
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/chart":
+            qs = parse_qs(parsed.query)
+            mint = (qs.get("mint") or [""])[0][:64]
+            if mint:
+                body = json.dumps(token_chart(mint)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+        if path == "/api/report":
+            body = json.dumps(get_report()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            body = PAGE.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
