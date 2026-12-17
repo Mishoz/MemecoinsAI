@@ -74,6 +74,20 @@ def book_report(name, label, state_f, trades_f):
             item = {"sym": sym,
                     "cost": round(max(float(o.get("stake") or 0) - float(o.get("sold_usd") or 0), 0), 2),
                     "age_h": age_h, "mint": o.get("mint")}
+            item["peak"] = o.get("peak_mcap")
+            item["open_ts"] = o.get("entered_ts") or o.get("ts")
+            item["book"] = label
+            rc = o.get("receipt") or {}
+            ent = rc.get("entry") or {}
+            item["receipt"] = {
+                "entry": ent or {"ts_iso": o.get("entered_iso"), "mcap_sol": o.get("entry_mcap"),
+                                 "progress": o.get("entry_prog"), "stake": o.get("stake"),
+                                 "total_cost": o.get("stake")},
+                "sells": rc.get("sells") or [],
+                "live": {"sold_usd": float(o.get("sold_usd") or 0),
+                         "levels_sold": o.get("sold_levels") or [],
+                         "peak_mcap": o.get("peak_mcap"),
+                         "remaining": item["cost"]}}
             if name == "kol_follow":
                 item["handle"] = o.get("handle")
                 item["sharpe"] = o.get("kol_sharpe")
@@ -339,6 +353,8 @@ tr:last-child td{border-bottom:none}
 <div class="card" id="lottery"></div></div>
 <div class="sec"><h2>Recent closes</h2><div class="card" style="padding:8px 12px">
 <table id="recent"><tbody><tr><td>—</td></tr></tbody></table></div></div>
+<div class="sec"><h2>Open positions — receipts for every coin bought</h2><div class="card" style="padding:8px 12px">
+<table id="openpos"><tbody><tr><td>—</td></tr></tbody></table></div></div>
 <div class="sec"><h2>Daemon fleet</h2><div class="card" id="fleet"></div></div>
 <div class="foot" id="foot"></div>
 </main>
@@ -407,6 +423,36 @@ function render(r){
   if(x.receipt)rh+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;
  });
  $("recent").innerHTML=rh;
+ // open positions — receipt for every coin bought (entry + sells so far + live chart)
+ let oh="<tr><th>Token</th><th>Book</th><th>Age</th><th>Cost left</th><th>Peak MC</th><th>Sold</th><th></th></tr>";
+ let oi=0;
+ const rcptOpen=(o,i)=>{const rc=o.receipt||{};const e=rc.entry||{};const lv=rc.live||{};
+  const sells=(rc.sells||[]).map(s=>`<tr><td>${(s.level!=null?Number(s.level).toFixed(2):"?")+"x"}</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${(s.gross||0).toFixed(2)}</td><td>$${(s.tax||0).toFixed(3)}</td><td>$${(s.slippage||0).toFixed(3)}</td><td><b>$${(s.net||0).toFixed(2)}</b></td></tr>`).join("");
+  const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" grid levels)":""}`:"no sells yet";
+  return `<div style="padding:10px 16px">
+  <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
+  <table style="width:100%;font-size:12px"><tbody>
+  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${(e.buy_tax||0).toFixed(2)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS SO FAR — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
+  <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · peak mcap ${lv.peak_mcap!=null?mc(lv.peak_mcap,"SOL"):"—"} · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
+  </tbody></table></div>`};
+ for(const b of r.books){for(const o of (b.open||[])){const i=oi++;
+  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.book||b.label}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td>${o.peak!=null?mc(o.peak,"SOL"):"—"}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}}
+ $("openpos").innerHTML=oh;
+ document.querySelectorAll(".obtn").forEach(b=>b.onclick=()=>{
+  const i=b.dataset.o,row=document.getElementById("ro-"+i);
+  const open=row.style.display!=="none";
+  row.style.display=open?"none":"";b.textContent=open?"Receipt ▸":"Receipt ▾";
+  const key=row.getAttribute("data-key")||i;
+  if(open)openKeys.delete(key);else{openKeys.add(key);loadChart("o"+i);}
+ });
+ document.querySelectorAll("#openpos tr[id^='ro-']").forEach(row=>{
+  const key=row.getAttribute("data-key");
+  if(key&&openKeys.has(key)){row.style.display="";
+   const i=row.id.slice(3);const b=document.querySelector(".obtn[data-o='"+i+"']");
+   if(b)b.textContent="Receipt ▾";loadChart("o"+i);}
+ });
  const fmtP=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(2)+"K":"$"+(v>=1?v.toFixed(2):v.toFixed(5));
  function drawChart(d,i,entryIso,exitIso){
   if(!d||d.error||!d.candles||d.candles.length<2)
@@ -431,7 +477,7 @@ function render(r){
    marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
   try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
   return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
-  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${((t1-t0)/3600)>=20?"hourly price, last 48h":((t1-t0)/3600)>=2?"hourly price":"1-minute price"} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
+  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${(t1-t0)>=20*3600e3?"hourly price, last 48h":((t1-t0)>=2*3600e3?"hourly price":"1-minute price")} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
   <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
   <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
   ${gl}<polygon points="${area}" fill="url(#g${i})" opacity="0.22"/><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/>${marks}
