@@ -35,6 +35,7 @@ LOG = os.path.join(DATA_DIR, "neargrad_log.jsonl")
 START_BALANCE = 10_000.0
 STAKE = 100.0
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
+NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries: 33% win / deep tail (2026-12-17 audit)
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))   # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))  # position life cap
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))         # 2% haircut per tranche
@@ -138,7 +139,7 @@ def main():
                 p = still_open.get(mint)
                 if p is None:
                     # candidate entry
-                    if (prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0
+                    if (NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0
                             and mint not in open_by_mint and state["balance"] >= STAKE):
                         open_by_mint[mint] = {"mint": mint, "symbol": r.get("symbol"),
                                               "entry_mcap": mcap, "entry_prog": prog,

@@ -36,6 +36,7 @@ STAKE = float(os.environ.get("NG_TAX_STAKE", "10.0"))
 BUY_TAX = float(os.environ.get("NG_TAX_BUY", "0.01"))    # 1% tax on entry
 SELL_TAX = float(os.environ.get("NG_TAX_SELL", "0.01"))  # 1% tax on every sell
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.85"))  # v2: friction-backtest winner (EV +47% vs 0.80)
+NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries: 20% win / -27.8% avg (2026-12-17 audit)
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))    # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))   # position life cap
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))          # 2% haircut per sell
@@ -164,7 +165,7 @@ def main():
                 age = float(r.get("age_sec", 0) or 0)
                 p = still_open.get(mint)
                 if p is None:
-                    if (prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0
+                    if (NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0
                             and mint not in open_by_mint and state["balance"] >= TOTAL_COST):
                         p = {"mint": mint, "symbol": r.get("symbol"),
                              "entry_mcap": mcap, "entry_prog": prog,
