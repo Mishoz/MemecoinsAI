@@ -171,3 +171,161 @@ Full 16-KOL scan result (axiom_kol_edges_20261216_093852.json):
 Demon-tagged with per-trade edge >= +1: surveillor (+31.37), DumbCrayonEater
 (+5.78), unipcs (+2.59), panceramic (+1.68), ogle (+1.44). surveillor's value
 matches the independent computer-use read (+31.37/6.71x/70.4%) - cross-validated.
+
+
+## Drawer misattribution RESOLVED — scanner v4 (2026-12-16, commit 27c21dd)
+
+The 11:04 anomaly (@kv4rl carrying surveillor's +31.37/6.71x/70.4% panel) was a MIS-CLICK, not a data change.
+
+Root cause: coordinate clicks on handle rects drift when the live leaderboard re-sorts
+(live PnL updates reorder rows every few seconds) between rect measurement and click.
+Proof: a stray drawer opened with {Total Value $284K, TXNS 347} = @tibbiracer's fingerprint
+(rank 3), while the click targeted rank 1-2 rows.
+
+Key UI facts established today:
+- Drawer has NO handle, NO wallet text, NO url change, NO row highlight. Only stats.
+- Leaderboard row = 52px div, class contains hover:bg-se; JS row.click() opens the drawer reliably.
+- Row PnL column is "PnL 7d" (range-filtered); drawer "Total Pnl" is all-time — they never match.
+- Drawer stats panel loads SECONDS after the positions table (probe too early -> nulls).
+- Attribution anchor = drawer fingerprint {Total Pnl, Total TXNS, Total Value}.
+
+v4 scanner: JS-click row -> poll for "Total Pnl" (8x2s) -> fingerprint recorded per KOL ->
+stale-drawer guard (identical fingerprint to previous KOL => re-click once) -> JS-click Edge leaf.
+Verified 11:43: kv4rl -6.20/Wood/0.73x {−$42.5K,735,$9.94K}; surveillor +31.37/Demon/6.71x
+{+$514K,1655,$168}; tibbiracer -0.04/Bronze {+$286K,347,$281K} — all distinct, all stable.
+
+Monitor: skip cycle if another scan process alive; record drawerStats+error per KOL.
+Current true edges (fingerprint-verified): ONLY @surveillor has a real edge (+31.37 SOL/trade,
+PF 6.71x, WR 70.4%, Demon). kv4rl negative (Wood), tibbiracer break-even (Bronze).
+
+
+### Fingerprint-verified edge table — 11:51 snapshot (15 KOLs, 15 unique fingerprints, 0 errors)
+
+| rk | handle | PnL(row) | SOL/trade | qual | tag | PF | WR | maxDD | drawer fp |
+|----|--------|----------|-----------|------|-----|----|----|-------|-----------|
+| 1 | @kv4rl | +$453K | -6.20 | losses outweigh wins | Wood | 0.73x | 34.8% | -1.12K | -42.5K/735/9.95K |
+| 2 | @surveillor | +$172K | +31.37 | HAS EDGE | Demon | 6.71x | 70.4% | -1.35K | +514K/1655/168 |
+| 3 | @tibbiracer | +$158K | -0.04 | break-even | Bronze | 0.95x | 85.1% | -40.04 | +290K/347/285K |
+| 4 | @panceramic | +$127K | +1.68 | break-even | Demon | 1.09x | 23.7% | -1.1K | +39.5K/643/31K |
+| 5 | @DumbCrayonEater | +$114K | +5.78 | HAS EDGE | Demon | 1.65x | 54.7% | -1.55K | +113K/698/109K |
+| 6 | @trencHog8 | +$94.3K | -1.35 | Wood | Wood | 0.55x | 58.3% | -3.24K | -148K/5636/12.8K |
+| 7 | @Moneylord | +$93.4K | (78 txns, no panel) | - | - | 0.12x | 25.0% | -226.9 | +82.6K/78/107K |
+| 8 | @ogle | +$87.4K | +1.44 | break-even | Demon | 1.14x | 60.0% | -375.9 | +102K/158/138K |
+| 10 | @moom123 | +$81.0K | (7 txns) | - | - | 0.00x | 0.0% | -0.08 | -0.072/7/1.22K |
+| 11 | @pedrigavifrenki | +$77.2K | -17.20 | Wood | Wood | 0.55x | 42.6% | -9.52K | -305K/1409/2.26K |
+| 12 | @AvgJoesCrypto | +$69.6K | -1.95 | Wood | Wood | 0.46x | 53.1% | -348.1 | +66.5K/299/111K |
+| 13 | @brrrgrrrz | +$68.9K | +7.40 | HAS EDGE | Demon | 3.14x | 58.0% | -780.6 | +264K/2081/2.46K |
+| 14 | @DueCyanAsp | +$68.6K | -2.76 | Wood | Wood | 0.65x | 48.3% | -402.9 | +115K/495/122K |
+| 16 | @Cryptoaeon | +$59.5K | (22 txns) | - | - | - | 100% | 0.00 | +132K/22/131K |
+| 17 | @DubaiChrono | +$57.9K | -0.50 | Wood | Wood | 0.53x | 78.4% | -156.4 | +113K/443/8.33K |
+
+Edge set (Demon "this trader has an edge"): @surveillor +31.37, @brrrgrrrz +7.40, @DumbCrayonEater +5.78.
+@brrrgrrrz is a NEW positive discovery (was "no panel" in all pre-v4 scans).
+The earlier manual "k4rl -17.20/0.55x" reading was actually @pedrigavifrenki's panel —
+coordinate drift polluted manual reads too; kv4rl is consistently -6.20/0.73x under v4.
+Negative: pedrigavifrenki -17.20 (worst), kv4rl -6.20, DueCyanAsp -2.76, AvgJoes -1.95,
+trencHog8 -1.35, DubaiChrono -0.50. Break-even: ogle +1.44, panceramic +1.68, tibbiracer -0.04.
+
+
+## Drawer Performance block — Sharpe + win distribution (2026-12-16 13:20)
+
+New sampler `axiom_kol_positions.py` (commit 607662f) reads the KOL drawer's
+Performance block and History tab. Two metrics never recorded before:
+
+- **Sharpe** (drawer): Milliardi 5.10 > kalameet28 3.97 > surveillor 3.39 > DCE 2.84.
+- **Win distribution**: >500% / 200-500% / 0-200% / 0 to -50% / < -50% counts.
+  Reproduces the Edge-panel WR exactly (surveillor 160/230=69.6% vs 70.4% panel;
+  DCE 111/203=54.7% = 54.7%; Milliardi 13/24=54.2% = 54.2%; kalameet28 48/88=54.5%
+  = 54.5%) — independent cross-check that drawer attribution is correct.
+
+### KOL archetypes (from winDist shape)
+- **@surveillor** — tight-loss wide-win: 159 wins in 0-200%, only 15 losses < -50%.
+  Trades ESTABLISHED sol mid-caps at size (CARDS $172K buy, NIO, BP $341K) + some
+  memecoins (HOOKED $11.2K, GATO, Max). Edge = selection + sizing; hard to copy on
+  micro-caps. History sample: 3 of 5 recent rows negative — the +$514K is older.
+- **@DumbCrayonEater** — loss-heavy grinder: 71 of 203 losses < -50%, edge comes
+  from 3 big wins (>200%). Recent history mostly deep losers (Max -98.3%,
+  DacityCoin -87.5%, LOAD -59%). Followable only with the gradual-exit doctrine.
+- **@Milliardi** — NEW Demon (rank 17 at 13:01, +46.27/trade, Sharpe 5.10) but only
+  24 closed trades: 1 win >500% + 1 in 200-500% carry the book; history is
+  pump.fun-native (ZCAT $113K -24%, CTO -99.9%, FEEBITS -99.3%, BAG, BABOON, GOAT,
+  MASK). Best follow candidate for our memecoin book IF the sample holds.
+- **@kalameet28** — new Champion tag (+0.78/trade, PF 2.40x): small mid-cap grinds
+  (COAL/jim/TEST, $172-$500 positions, -17 to -34%). Low absolute edge.
+
+### Board changes 11:51 -> 13:01 (fingerprint-stable)
+- @brrrgrrrz (+7.40 Demon) DROPPED off the visible board — was never position-sampled.
+- @Milliardi +46.27 Demon and @kalameet28 +0.78 Champion ENTERED the top ranks.
+- All pre-existing KOL values identical (fingerprints match to the txn; only live
+  portfolio value drifts) — the 11:51 edge table stands.
+
+### Follow-through verdict (open question)
+Demon-KOL following is NOT a simple copy: surveillor's edge lives in mid-cap sizing;
+Milliardi's in asymmetric small-cap wins off a 24-trade sample. Next: cross-ref
+Milliardi's tokens on DexScreener (pump.fun mints? age at entry?), then decide
+whether a kol-follow paper trader is warranted.
+
+### Milliardi token cross-ref (DexScreener, 13:25)
+Symbol-ambiguity caveat: best-liquidity match, mints not confirmed wallet-level.
+- ZCAT "Anonymous Cat": $12.2M MC, pair 2026-08-30 — pump.fun GRADUATE (mint no
+  longer *pump). Milliardi -$36K (-24%) on a $113K position.
+- CTO "Chief Troll Officer": pump mint, $8.4K MC, 2026-10-30 — RUG (-99.9%).
+- BABOON: pump mint, $129K MC, 2026-11-16 — small win (+$61).
+- GOAT (Goatseus): pump mint, $9.3M, 2024 — dust win, mostly sold.
+- FEEBITS: NO DexScreener match — delisted/dead (-99.3%).
+- TTWO = tokenized stock (Take-Two $207), not a memecoin — DCE trades stocks too.
+Profile: Milliardi = graduates + rugs, exactly our lottery/neargrad doctrine —
+small stakes on many launches, asymmetric winners. Confirms him as the best
+pump.fun-native follow candidate, pending a larger closed-trade sample (24 now).
+
+### Follow-through design implication
+Real-time copying is impossible (pulse firehose carries no buyer wallets).
+Viable path: scheduled drawer sampling (axiom_kol_positions.py, daemonized) ->
+detect NEW positions in Demon/Champion KOL drawers -> paper-buy on appearance ->
+neargrad grid-sell exit. Latency (hours) suits mid/graduate-phase tokens, not
+fresh pump.fun rugs.
+
+
+## Active holdings vs realized edge (13:33 sampler cycle)
+```
+Follow-set CURRENT open positions (drawer Active tab):
+  @surveillor      5 open, 4/5 underwater: NIO -4.4%, CARDS -33.4%, Max -41.4%,
+                   HOOKED -17.4%, GATO +$2.16. Top-Sharpe KOL bleeding now.
+  @panceramic      rug graveyard: Dogshit -97.3%, tradecat -99.7%, GPT -97.7%,
+                   CHOO -34.1% + dust wins. Edge = rare big winners vs many rugs
+                   (winDist 18W/58L = 23.7% = panel WR exactly).
+  @ogle            dust grinder: STRK/STONK/ZEC/WDYT small wins (+$98.7 best),
+                   one -89% loser. 24W/16L, ZERO >$200 wins.
+  @DumbCrayonEater tokenized stocks (METAx/OPENAI/NVDAx, 22d) + Max -20.2%,
+                   PUSSY -25.6%, Datacenter -74.2%.
+  @kalameet28      COAL -18.7%, jim -17.2%, TEST -33.7% (all 7d).
+DESIGN LESSON: the KOL edge lives in REALIZED history, not current holdings —
+every sampled KOL's open book skews negative. Following = buy on NEW position
+appearance (entry), NOT on what they hold now. Their drawdown tolerance is
+ours too if we copy-and-hold; our grid/neargrad exits cut that tail.
+```
+
+## Paper-book audit 13:35
+```
+neargrad:       bal $8,439 | 31 open | 29 closed, ALL at +32.3% cap (100% cap rate)
+traction:       bal $9,752 | 0 open | 4 closed: -85.8, +25.8, 2 unsettled
+callout-follow: bal $8,429 | 12 open | 8 settled: 2W/6L avg -46.3%
+                (Luxxor +77.2, shadowcloud +55.1 vs -57..-99.9 six losses)
+callout-follow is the weak book: n=8 still too small, but 6/8 beyond -57%
+matches the backtest's fat left tail; needs caller-quality or MC filter.
+```
+
+
+## Callout-follow filter verdict (14:05)
+```
+Question: does the -46.3% book (2W/6L, n=8) need a caller-quality filter?
+Answer: NOT FEASIBLE — the feed has no caller reputation to filter on.
+  1,225 scored calls come from 1,104 UNIQUE callers; max n=7 per caller,
+  zero callers with n>=10. A winrate>=40%/n>=5 filter keeps 15/1,225 calls
+  and the median outcome barely moves (-0.03 vs -0.02 baseline).
+The only durable lever remains MC-at-call segmentation (>= $100K entry =
+the 58-63% win segment), which the trader already applies. The book's loss
+skew (6/8 beyond -57%) matches the known fat left tail; n=8 is still too
+small to reject the +10% one-shot baseline. DECISION: no caller filter;
+let the MC-filtered book accumulate to n>=25 before judging.
+```

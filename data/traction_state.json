@@ -1,1 +1,1 @@
-{"balance": 10000.0, "open": [], "conf_pos": 602}
+{"balance": 9582.844738044365, "open": [{"mint": "Qo2ksCh8R6C8BHBSceiwWy465ANERBxCb1HXGFepump", "symbol": "136", "entry_mc": 48800.0, "conf_ratio": 6.232, "stake": 100.0, "sold_usd": 0.0, "sold_tranches": 0, "peak_fdv": 48800.0, "entered_epoch": 1797424687.9025543, "entered_ts": "2026-12-16T12:38:07+00:00", "next_step_ts": 1797425587.9025693}], "conf_pos": 1797}

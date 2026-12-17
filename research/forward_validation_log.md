@@ -207,3 +207,45 @@ dead `final_mcap_sol` field (0 for every graduate), now on trajectory/peak mcap.
 Net: the retracted confirmations are re-verified on corrected payoff data. F21/F50 graduation
 edges hold; the T30b exit-cell −EV is confirmed genuine. Remaining un-re-run: F24, F38/F53,
 F43, T27, T47, T25-CLOSE, post-grad momentum.
+
+## 2026-12-15 15:56 UTC — daemon forward-validation (since=all)
+- resolved=34178 analyzed=33891 | active n=10225 dd50=94.0% dd90=86.4% grad=4.6% | all grad=1.4% dead=63.4% | curve0>0.7 n=727 grad=194 (26.7%) dd90=72.1%
+
+## 2026-12-15 17:51 UTC — daemon forward-validation (since=all)
+- resolved=34722 analyzed=34434 | active n=10421 dd50=94.0% dd90=86.3% grad=4.7% | all grad=1.4% dead=63.3% | curve0>0.7 n=746 grad=203 (27.2%) dd90=72.1%
+
+## 2026-12-15 19:48 UTC — daemon forward-validation (since=all)
+- resolved=35384 analyzed=35096 | active n=10719 dd50=93.9% dd90=86.3% grad=4.7% | all grad=1.4% dead=63.0% | curve0>0.7 n=781 grad=208 (26.6%) dd90=72.7%
+
+## 2026-12-15 23:48 UTC — daemon forward-validation (since=all)
+- resolved=36985 analyzed=36695 | active n=11231 dd50=94.0% dd90=86.3% grad=4.8% | all grad=1.5% dead=62.9% | curve0>0.7 n=825 grad=223 (27.0%) dd90=73.1%
+
+## 2026-12-16 03:48 UTC — daemon forward-validation (since=all)
+- resolved=38366 analyzed=38073 | active n=11618 dd50=94.0% dd90=86.4% grad=4.8% | all grad=1.5% dead=63.0% | curve0>0.7 n=857 grad=230 (26.8%) dd90=73.0%
+
+## 2026-12-16 07:49 UTC — daemon forward-validation (since=all)
+- resolved=39179 analyzed=38879 | active n=11943 dd50=94.1% dd90=86.5% grad=4.7% | all grad=1.4% dead=62.8% | curve0>0.7 n=869 grad=231 (26.6%) dd90=72.8%
+
+## 2026-12-16 11:49 UTC — daemon forward-validation (since=all)
+- resolved=39894 analyzed=39594 | active n=12195 dd50=94.1% dd90=86.5% grad=4.6% | all grad=1.4% dead=62.7% | curve0>0.7 n=875 grad=231 (26.4%) dd90=72.7%
+
+## 2026-12-16 15:03 UTC — daemon forward-validation (since=all)
+- resolved=40483 analyzed=40179 | active n=12382 dd50=94.0% dd90=86.4% grad=4.6% | all grad=1.4% dead=62.6% | curve0>0.7 n=886 grad=235 (26.5%) dd90=72.5%
+
+## 2026-12-16 15:38 UTC — daemon forward-validation (since=all)
+- resolved=40491 analyzed=40187 | active n=12388 dd50=94.0% dd90=86.4% grad=4.7% | all grad=1.4% dead=62.6% | curve0>0.7 n=887 grad=236 (26.6%) dd90=72.5%
+
+## 2026-12-16 16:26 UTC — daemon forward-validation (since=all)
+- resolved=40574 analyzed=40270 | active n=12428 dd50=94.0% dd90=86.4% grad=4.7% | all grad=1.4% dead=62.6% | curve0>0.7 n=888 grad=237 (26.7%) dd90=72.5%
+
+## 2026-12-16 20:26 UTC — daemon forward-validation (since=all)
+- resolved=41491 analyzed=41187 | active n=12852 dd50=94.0% dd90=86.4% grad=4.7% | all grad=1.5% dead=62.2% | curve0>0.7 n=917 grad=247 (26.9%) dd90=73.0%
+
+## 2026-12-17 00:27 UTC — daemon forward-validation (since=all)
+- resolved=43025 analyzed=42717 | active n=13443 dd50=94.0% dd90=86.3% grad=4.8% | all grad=1.5% dead=61.9% | curve0>0.7 n=961 grad=266 (27.7%) dd90=73.6%
+
+## 2026-12-17 04:27 UTC — daemon forward-validation (since=all)
+- resolved=44371 analyzed=44056 | active n=13908 dd50=94.1% dd90=86.4% grad=4.8% | all grad=1.5% dead=61.6% | curve0>0.7 n=982 grad=272 (27.7%) dd90=73.9%
+
+## 2026-12-17 08:28 UTC — daemon forward-validation (since=all)
+- resolved=45093 analyzed=44777 | active n=14177 dd50=94.2% dd90=86.4% grad=4.7% | all grad=1.5% dead=61.4% | curve0>0.7 n=986 grad=274 (27.8%) dd90=73.9%
