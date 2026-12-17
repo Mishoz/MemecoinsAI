@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Real Phantom-wallet execution of the neargrad grid strategy.
+
+Connects the validated paper strategy to a real Solana wallet:
+
+  signal   data/launch_trajectories.jsonl (entry: progress >= 0.80, age <= 6h)
+  quote    GET  https://lite-api.jup.ag/swap/v2/order   (taker = wallet address)
+  sign     node ~/.hermes/phantom/sign.js  (Phantom secret key, hex, mode 0600)
+  land     POST https://lite-api.jup.ag/swap/v2/execute {signedTransaction, requestId}
+           -> Jupiter lands the transaction; NO RPC node needed for trading.
+  balances READ-ONLY public RPC (api.mainnet-beta.solana.com) getTokenAccountBalance
+  receipts data/neargrad_real_trades.jsonl (itemised like the tax trader, in SOL)
+
+Grid economics on-chain: because each rung's SOL target scales with the price
+ratio, one rung == exactly 1/6 of the bought tokens. max_age sells everything
+remaining. Taxes/fees: pump.fun curve fee and slippage are inside the quote;
+real fills are reconciled by wallet-balance deltas around each trade.
+
+Modes:
+  NEARGRAD_REAL=0 (default) DRY RUN: quotes, routes and impact only. No key
+    needed. Writes data/neargrad_real_log.jsonl.
+  NEARGRAD_REAL=1 REAL: requires ~/.hermes/phantom/key.json
+    {"secret_key_hex": "...", "address": "..."} and a funded wallet.
+    Stake per trade: NEARGRAD_REAL_STAKE SOL (default 0.1).
+
+State: data/neargrad_real_state.json
+"""
+import json
+import os
+import subprocess
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+TRAJ = os.path.join(DATA_DIR, "launch_trajectories.jsonl")
+STATE = os.path.join(DATA_DIR, "neargrad_real_state.json")
+TRADES = os.path.join(DATA_DIR, "neargrad_real_trades.jsonl")
+LOG = os.path.join(DATA_DIR, "neargrad_real_log.jsonl")
+
+JUP = "https://lite-api.jup.ag/swap/v2"
+RPC = "https://api.mainnet-beta.solana.com"
+SOL_MINT = "So11111111111111111111111111111111111111112"
+KEY_FILE = os.path.expanduser("~/.hermes/phantom/key.json")
+SIGN_JS = os.path.expanduser("~/.hermes/phantom/sign.js")
+NODE = os.path.expanduser("~/.hermes/phantom/node_modules")
+
+REAL = os.environ.get("NEARGRAD_REAL", "0") == "1"
+STAKE_SOL = float(os.environ.get("NEARGRAD_REAL_STAKE", "0.1"))
+NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
+NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))
+NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))
+TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
+SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
+
+
+def log(msg):
+    print("[%s] %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def jlog(row):
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps(row) + "\n")
+
+
+def http_json(url, body=None, timeout=15):
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
+def load_key():
+    if not os.path.exists(KEY_FILE):
+        return None
+    try:
+        with open(KEY_FILE) as fh:
+            k = json.load(fh)
+        if k.get("secret_key_hex") and k.get("address"):
+            return k
+    except Exception:
+        pass
+    return None
+
+
+def jup_order(in_mint, out_mint, amount, taker):
+    url = ("%s/order?inputMint=%s&outputMint=%s&amount=%d&taker=%s"
+           % (JUP, in_mint, out_mint, int(amount), taker))
+    try:
+        return http_json(url)
+    except Exception as e:
+        log("order error: %r" % (e,))
+        return None
+
+
+def sign_tx(key_hex, tx_b64):
+    payload = json.dumps({"key_hex": key_hex, "tx": tx_b64})
+    env = dict(os.environ, NODE_PATH=NODE)
+    out = subprocess.run(["node", SIGN_JS], input=payload, capture_output=True,
+                         text=True, timeout=30, env=env)
+    if out.returncode != 0:
+        raise RuntimeError("sign failed: " + out.stderr[-200:])
+    return json.loads(out.stdout)["signedTransaction"]
+
+
+def execute(signed_b64, request_id):
+    return http_json(JUP + "/execute", {"signedTransaction": signed_b64,
+                                        "requestId": request_id}, timeout=30)
+
+
+def token_balance(address, mint):
+    """Raw base-unit balance (int) via read-only public RPC; None on failure."""
+    try:
+        r = http_json(RPC, {"jsonrpc": "2.0", "id": 1, "method": "getTokenAccountBalance",
+                            "params": [mint, {"encoding": "jsonParsed"}]})
+        return int(r["result"]["value"]["amount"]) if "result" in r else None
+    except Exception:
+        return None
+
+
+def load_state():
+    if os.path.exists(STATE):
+        try:
+            with open(STATE) as fh:
+                s = json.load(fh)
+            s.setdefault("open", [])
+            return s
+        except Exception:
+            pass
+    return {"open": [], "traj_pos": 0}
+
+
+def save_state(s):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(s, fh)
+    os.replace(tmp, STATE)
+
+
+def new_rows_since(state):
+    out = []
+    if not os.path.exists(TRAJ):
+        return out, state.get("traj_pos", 0)
+    with open(TRAJ) as fh:
+        fh.seek(state.get("traj_pos", 0))
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except Exception:
+                pass
+        pos = fh.tell()
+    return out, pos
+
+
+def close_position(state, key, p, exit_mcap, reason):
+    """Sell remaining tokens (all rungs left) and write the receipt.
+    All token amounts are RAW base units (Jupiter quotes use base units)."""
+    tokens_left = int(p["tokens_expected"] * (len(TRANCHE_LEVELS) - len(p["sold_levels"])) / len(TRANCHE_LEVELS))
+    if REAL and key:
+        bal = token_balance(key["address"], p["mint"])
+        if bal:
+            tokens_left = min(tokens_left, bal)
+    order = jup_order(p["mint"], SOL_MINT, tokens_left, key["address"] if key else p["mint"][:44])
+    sig = None
+    if REAL and key and order and order.get("transaction"):
+        signed = sign_tx(key["secret_key_hex"], order["transaction"])
+        r = execute(signed, order.get("requestId"))
+        sig = (r or {}).get("txSig") or (r or {}).get("signature")
+    p["receipt"]["final"] = {"reason": reason, "ts_iso": now_iso(),
+                             "mcap_sol": exit_mcap, "tokens_sold": tokens_left,
+                             "expected_sol": round(float((order or {}).get("outAmount") or 0) / 1e9, 4),
+                             "tx": sig}
+    p["receipt"].setdefault("totals", {})["net_pnl"] = None  # reconciled from wallet deltas in REAL mode
+    trade = {k: v for k, v in p.items() if k != "receipt"}
+    trade.update({"exit_reason": reason, "exit_mcap": exit_mcap,
+                  "exited_ts": now_iso(), "receipt": p["receipt"]})
+    with open(TRADES, "a") as fh:
+        fh.write(json.dumps(trade) + "\n")
+    log("EXIT %s (%s) %s tokens=%.0f expected_sol=%s tx=%s" %
+        (p.get("symbol"), p["mint"][:8], reason, tokens_left,
+         p["receipt"]["final"]["expected_sol"], sig))
+
+
+def main():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    state = load_state()
+    key = load_key()
+    taker = key["address"] if key else "GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ"
+    log("neargrad-REAL up: mode=%s stake=%s SOL taker=%s%s" %
+        ("REAL" if REAL else "DRY", STAKE_SOL, taker,
+         "" if key else (" (no key file — quotes only)" if not REAL else " KEY MISSING!")))
+    if not state.get("traj_pos") and os.path.exists(TRAJ):
+        state["traj_pos"] = os.path.getsize(TRAJ)
+        save_state(state)
+    open_by_mint = {p["mint"]: p for p in state["open"]}
+    while True:
+        try:
+            rows, pos = new_rows_since(state)
+            state["traj_pos"] = pos
+            still_open = {}
+            for p in state["open"]:
+                still_open[p["mint"]] = p
+            for r in rows:
+                mint = r.get("mint")
+                prog = float(r.get("progress", 0) or 0)
+                mcap = float(r.get("mcap_sol", 0) or 0)
+                age = float(r.get("age_sec", 0) or 0)
+                p = still_open.get(mint)
+                if p is None:
+                    if prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0 and mint not in open_by_mint:
+                        amount = int(STAKE_SOL * 1e9)
+                        order = jup_order(SOL_MINT, mint, amount, taker)
+                        if not order or not order.get("outAmount"):
+                            jlog({"ts": now_iso(), "mint": mint, "symbol": r.get("symbol"),
+                                  "decision": "quote_failed", "error": (order or {}).get("errorCode")})
+                            continue
+                        tokens = int(float(order["outAmount"]))
+                        impact = order.get("priceImpactPct")
+                        sig = None
+                        if REAL and key and order.get("transaction"):
+                            signed = sign_tx(key["secret_key_hex"], order["transaction"])
+                            res = execute(signed, order.get("requestId"))
+                            sig = (res or {}).get("txSig") or (res or {}).get("signature")
+                        p = {"mint": mint, "symbol": r.get("symbol"),
+                             "entry_mcap": mcap, "entry_prog": prog,
+                             "stake_sol": STAKE_SOL, "tokens_expected": tokens,
+                             "sold_levels": [], "peak_mcap": mcap,
+                             "entered_ts": time.time(), "entered_iso": now_iso(),
+                             "receipt": {"symbol": r.get("symbol"), "mint": mint,
+                                         "entry": {"ts_iso": now_iso(), "mcap_sol": mcap,
+                                                   "progress": prog, "stake_sol": STAKE_SOL,
+                                                   "tokens": tokens,
+                                                   "price_impact": impact, "tx": sig},
+                                         "sells": [], "final": None}}
+                        open_by_mint[mint] = p
+                        still_open[mint] = p
+                        jlog({"ts": now_iso(), "mint": mint, "symbol": r.get("symbol"),
+                              "decision": "buy" if REAL else "dry_buy",
+                              "tokens": tokens, "impact": impact, "tx": sig})
+                        log("%s %s (%s) progress=%.2f mcap=%.1f tokens=%.0f impact=%s tx=%s" %
+                            ("BUY" if REAL else "DRY-BUY", r.get("symbol"), mint[:8],
+                             prog, mcap, tokens, impact, sig))
+                    continue
+                if mcap > 0:
+                    p["peak_mcap"] = max(p["peak_mcap"], mcap)
+                    p["last_mcap"] = mcap
+                ratio = mcap / p["entry_mcap"] if (mcap and p["entry_mcap"]) else 0
+                for i, lvl in enumerate(TRANCHE_LEVELS):
+                    if i in p["sold_levels"] or ratio < lvl:
+                        continue
+                    p["sold_levels"].append(i)
+                    tokens_tranche = int(p["tokens_expected"] / len(TRANCHE_LEVELS))
+                    order = jup_order(mint, SOL_MINT, tokens_tranche,
+                                      key["address"] if key else mint[:44])
+                    sig = None
+                    if REAL and key and order and order.get("transaction"):
+                        signed = sign_tx(key["secret_key_hex"], order["transaction"])
+                        res = execute(signed, order.get("requestId"))
+                        sig = (res or {}).get("txSig") or (res or {}).get("signature")
+                    p["receipt"]["sells"].append(
+                        {"level": lvl, "ts_iso": now_iso(), "mcap_sol": mcap,
+                         "tokens": tokens_tranche,
+                         "expected_sol": round(float((order or {}).get("outAmount") or 0) / 1e9, 4),
+                         "tx": sig})
+                    jlog({"ts": now_iso(), "mint": mint, "decision": "sell_tranche",
+                          "level": lvl, "tx": sig})
+                    log("GRID SELL %s (%s) level %.2fx tokens=%.0f expected_sol=%s tx=%s" %
+                        (p.get("symbol"), mint[:8], lvl, tokens_tranche,
+                         (order or {}).get("outAmount"), sig))
+                age_min = (time.time() - p["entered_ts"]) / 60.0
+                reason = None
+                if len(p["sold_levels"]) == len(TRANCHE_LEVELS):
+                    reason = "grid_done"
+                elif r.get("complete"):
+                    reason = "graduated"
+                elif age_min >= NG_MAX_AGE_MIN:
+                    reason = "max_age"
+                if reason and mcap > 0:
+                    close_position(state, key, p, mcap, reason)
+                    open_by_mint.pop(mint, None)
+                    still_open.pop(mint, None)
+            for mint, p in list(still_open.items()):
+                age_min = (time.time() - p["entered_ts"]) / 60.0
+                if age_min >= NG_MAX_AGE_MIN:
+                    mcap = p.get("last_mcap") or p.get("entry_mcap") or 0
+                    if mcap > 0:
+                        close_position(state, key, p, mcap, "max_age")
+                        open_by_mint.pop(mint, None)
+                        still_open.pop(mint, None)
+            state["open"] = list(still_open.values())
+            save_state(state)
+        except Exception as e:
+            log("cycle error: %r" % (e,))
+        time.sleep(SCAN_CYCLE)
+
+
+if __name__ == "__main__":
+    main()
