@@ -8,7 +8,12 @@ Correct accounting:
   stakes as "deployed" double-counted them — that was the
   "100% win rate but negative balance" paradox.
 
-Stdlib only. Port 8660. Light professional theme.
+Tabbed layout (2026-12-17): one tab per strategy book, each with its own
+equity tiles, open positions AND closed trades — every close carries an
+expandable receipt (synthesized from trade fields when the ledger has no
+receipt object).
+
+Stdlib only. Port 8660. Black theme.
 """
 import json, os, subprocess, time, statistics, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +23,7 @@ DATA = "/home/nikiy/Documents/AI WORK/Projects/MemecoinsAI/data"
 START = 10000.0
 STARTS = {"neargrad_tax": 100.0, "neargrad_v2": 100.0}   # per-book starting capital overrides
 PORT = 8660
+RECENT_CAP = 40
 
 BOOKS = [
     ("neargrad", "Neargrad grid", "neargrad_state.json", "neargrad_trades.jsonl"),
@@ -38,6 +44,32 @@ def recovery(t):
         if v is not None:
             return float(v)
     return 0.0
+
+
+def _iso(ts):
+    if not ts:
+        return None
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(ts)))
+    except Exception:
+        return None
+
+
+def synth_receipt(t, stake, rec, r):
+    """Build a receipt for closed trades whose ledger row has none."""
+    return {
+        "entry": {"ts_iso": t.get("entered_iso"), "mcap_sol": t.get("entry_mcap"),
+                  "progress": t.get("entry_prog"), "stake": stake, "total_cost": stake},
+        "sells": [],
+        "live": {"sold_usd": float(t.get("sold_usd") or 0),
+                 "levels_sold": t.get("sold_levels") or [],
+                 "peak_mcap": t.get("peak_mcap")},
+        "final": {"reason": t.get("exit_reason"),
+                  "ts_iso": t.get("exited_iso") or _iso(t.get("exited_ts")),
+                  "mcap_sol": t.get("exit_mcap"), "net": rec},
+        "totals": {"net_pnl": round(rec - stake, 2), "pnl_pct": round(r, 1),
+                   "total_cost": stake, "net_received": round(rec, 2)},
+    }
 
 
 def book_report(name, label, state_f, trades_f):
@@ -121,11 +153,14 @@ def book_report(name, label, state_f, trades_f):
                     ent, ex, unit = t.get("entry_mc"), t.get("exit_fdv"), "$"
                 else:
                     ent, ex, unit = t.get("entry_mc"), t.get("exit_mc"), "$"
+                rc = t.get("receipt")
+                if rc is None:
+                    rc = synth_receipt(t, stake, rec, r)
                 recent.append({"sym": sym, "ret": round(r, 1), "reason": t.get("exit_reason"),
                                "ts": t.get("exited_ts"), "mint": t.get("mint"),
                                "entry_mc": ent, "exit_mc": ex, "unit": unit,
                                "age_min": t.get("age_min"),
-                               "receipt": t.get("receipt")})
+                               "receipt": rc})
         rep["n_closed"] = len(rets)
         rep["realized"] = round(realized, 2)
         if rets:
@@ -135,7 +170,7 @@ def book_report(name, label, state_f, trades_f):
             rep["best"] = round(max(rets), 1)
             rep["worst"] = round(min(rets), 1)
         recent.sort(key=lambda x: str(x.get("ts") or ""), reverse=True)
-        rep["recent"] = recent[:6]
+        rep["recent"] = recent[:RECENT_CAP]
     except FileNotFoundError:
         pass
     except Exception as e:
@@ -313,6 +348,11 @@ h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px}
 h1 span{color:var(--teal)}
 #meta{margin-left:auto;color:var(--dim);font-size:12px;text-align:right}
 main{padding:18px;max-width:1180px;margin:0 auto}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.tab{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;
+cursor:pointer;font-size:13px;font-weight:600;color:var(--dim);user-select:none}
+.tab:hover{color:var(--ink)}
+.tab.active{border-color:var(--teal);color:var(--teal);background:#08110f}
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .tile .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:600}
@@ -343,25 +383,22 @@ td{padding:7px 6px;border-bottom:1px solid #1B1E23}
 tr:last-child td{border-bottom:none}
 .foot{color:var(--dim);font-size:11px;margin:22px 0 10px;text-align:center}
 .err{color:var(--warn);font-size:11px;font-weight:600}
+.rbtn,.obtn{background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;
+cursor:pointer;font-size:11px;padding:2px 8px}
 </style></head><body>
 <header><div class="logo">M</div><h1>Memecoins<span>AI</span> — Live Trading</h1>
 <div id="meta">loading…</div></header>
 <main>
-<div class="strip" id="strip"></div>
-<div class="grid" id="books"></div>
-<div class="sec"><h2>Pump.fun launch lotteries (live-forward baselines)</h2>
-<div class="card" id="lottery"></div></div>
-<div class="sec"><h2>Recent closes</h2><div class="card" style="padding:8px 12px">
-<table id="recent"><tbody><tr><td>—</td></tr></tbody></table></div></div>
-<div class="sec"><h2>Open positions — receipts for every coin bought</h2><div class="card" style="padding:8px 12px">
-<table id="openpos"><tbody><tr><td>—</td></tr></tbody></table></div></div>
-<div class="sec"><h2>Daemon fleet</h2><div class="card" id="fleet"></div></div>
+<div class="tabs" id="tabs"></div>
+<div id="view"></div>
 <div class="foot" id="foot"></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const chartCache={};
 const openKeys=new Set();
+let activeTab=localStorage.getItem("dashTab")||null;
+let lastR=null;
 const cls=v=>v==null?"":(v>0.05?"up":(v<-0.05?"dn":""));
 const sign=v=>v==null?"—":(v>0?"+":"")+v;
 const money=v=>v==null?"—":"$"+Number(v).toLocaleString("en-US",{maximumFractionDigits:0});
@@ -369,77 +406,142 @@ const money2=v=>v==null?"—":"$"+Number(v).toLocaleString("en-US",{maximumFract
 function pill(v){const c=v==null?"flat":(v>0.05?"up":(v<-0.05?"dn":"flat"));
 return `<span class="pill ${c}">${sign(v)}%</span>`}
 function kv(l,v,c){return `<div class="kv"><span class="l">${l}</span><span class="${c||""}">${v}</span></div>`}
-function render(r){
- $("meta").innerHTML=`updated ${r.ts}<br>refreshes every 20s`;
- const t=r.totals;
- $("strip").innerHTML=`
- <div class="tile"><div class="k">Total equity</div><div class="v ${cls(t.pnl_pct)}">${money(t.equity)}</div>
- <div class="sub">${r.books.length>1?`across ${r.books.length} paper books`:"paper trading book"}</div></div>
- <div class="tile"><div class="k">Total P&L</div><div class="v ${cls(t.pnl_pct)}">${sign(t.pnl_pct)}%</div>
- <div class="sub">vs $${(r.base||10100).toLocaleString()} starting capital</div>
- <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(t.cash)}</div>
- <div class="sub">free to deploy</div></div>
- <div class="tile"><div class="k">Deployed</div><div class="v">${money(t.deployed)}</div>
- <div class="sub">open positions at remaining cost</div></div>`;
- let bh="";
- for(const b of r.books){
-  const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
-  bh+=`<div class="card book"><h2>${b.label}${b.error?` <span class="err">⚠ data</span>`:""}</h2>
-  <div class="eq ${cls(b.pnl_pct)}">${money(b.equity)}</div>
-  ${pill(b.pnl_pct)} <span class="sub">equity vs $${(b.start||10000).toLocaleString()} start</span>
-  <div class="bar"><i style="width:${depPct}%"></i></div>
-  <div class="barlabel">${money(b.deployed)} deployed (${depPct}%) · ${money(b.balance)} cash</div>
-  ${kv("Realized P&L",(b.realized>0?"+":"")+money2(b.realized),cls(b.realized))}
-  ${kv("Win rate",b.win_pct==null?"—":b.win_pct+"%")}
-  ${kv("Closed trades",b.n_closed)}
-  ${kv("Open",b.n_open+" positions")}
-  ${kv("Best / worst",b.best==null?"—":sign(b.best)+"% / "+sign(b.worst)+"%")}
-  </div>`;
- }
- $("books").innerHTML=bh;
- let lh="";
- for(const l of r.lotteries){
-  lh+=kv(l.label,`n=${l.n.toLocaleString()} · realized ${money(l.total)} · win ${l.win_pct==null?"—":l.win_pct+"%"}`);
- }
- $("lottery").innerHTML=lh;
- const mc=(v,u)=>{if(v==null)return"—";if(u==="SOL")return Math.round(v).toLocaleString("en-US")+" SOL";v=Math.round(v);const a=Math.abs(v);if(a>=1e9)return"$"+(v/1e9).toFixed(1)+"B";if(a>=1e6)return"$"+(v/1e6).toFixed(1)+"M";if(a>=1e3)return"$"+(v/1e3).toFixed(1)+"K";return"$"+v};
- const dexLink=(sym,m)=>m?`<a href="https://dexscreener.com/solana/${m}" target="_blank" rel="noopener" style="color:var(--teal);text-decoration:none;font-weight:600">${sym} ↗</a>`:(sym||"?");
- const rcptHtml=(x,i)=>{const r=x.receipt;if(!r)return"";const e=r.entry||{};
-  const sells=(r.sells||[]).map(s=>`<tr><td>${s.level.toFixed?s.level.toFixed(2):s.level}x</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${s.gross.toFixed(2)}</td><td>$${s.tax.toFixed(3)}</td><td>$${s.slippage.toFixed(3)}</td><td><b>$${s.net.toFixed(2)}</b></td></tr>`).join("");
-  const f=r.final||{},t=t2(x);
-  function t2(x){return (x.receipt&&x.receipt.totals)||{};}
-  const tt=t||{};
-  return `<div style="padding:10px 16px">
-  <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${(r.final||{}).ts_iso||""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
-  <table style="width:100%;font-size:12px"><tbody>
-  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${mc(e.mcap_sol,"SOL")}</td><td>progress ${Math.round((e.progress||0)*100)}%</td><td>stake $${e.stake}</td><td>buy tax $${(e.buy_tax||0).toFixed(2)}</td><td><b>cost $${e.total_cost}</b></td></tr>
-  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
-  <tr><td style="color:var(--dim);padding-top:6px">EXIT ${f.reason||""} ${f.ts_iso||""}</td><td>${f.mcap_sol!=null?mc(f.mcap_sol,"SOL"):"—"}</td><td>gross $${(f.gross||0).toFixed(2)}</td><td>tax $${(f.tax||0).toFixed(3)}</td><td>slip $${(f.slippage||0).toFixed(3)}</td><td><b>net $${(f.net||0).toFixed(2)}</b></td></tr>
-  <tr><td colspan="6" style="padding-top:8px">taxes paid <b>$${(tt.taxes_paid||0).toFixed(2)}</b> · slippage <b>$${(tt.slippage_cost||0).toFixed(2)}</b> · net received <b>$${(tt.net_received||0).toFixed(2)}</b> · cost <b>$${tt.total_cost}</b> → <b class="${(tt.net_pnl||0)>=0?"up":"dn"}">${sign(tt.net_pnl||0)}$${(tt.net_pnl||0).toFixed(2)} (${sign(tt.pnl_pct||0)}%)</b> · held ${x.age_min!=null?x.age_min+" min":"?"}</td></tr>
-  </tbody></table></div>`};
- let rh="<tr><th>Token</th><th>Book</th><th>Entry MC</th><th>Exit MC</th><th>Result</th><th>Exit</th><th></th></tr>";
- r.recent.forEach((x,i)=>{
-  rh+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${x.book}</td><td>${mc(x.entry_mc,x.unit)}</td><td>${mc(x.exit_mc,x.unit)}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td>${x.receipt?`<button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button>`:""}</td></tr>`;
-  if(x.receipt)rh+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;
- });
- $("recent").innerHTML=rh;
- // open positions — receipt for every coin bought (entry + sells so far + live chart)
- let oh="<tr><th>Token</th><th>Book</th><th>Age</th><th>Cost left</th><th>Peak MC</th><th>Sold</th><th></th></tr>";
+const mc=(v,u)=>{if(v==null)return"—";if(u==="SOL")return Math.round(v).toLocaleString("en-US")+" SOL";v=Math.round(v);const a=Math.abs(v);if(a>=1e9)return"$"+(v/1e9).toFixed(1)+"B";if(a>=1e6)return"$"+(v/1e6).toFixed(1)+"M";if(a>=1e3)return"$"+(v/1e3).toFixed(1)+"K";return"$"+v};
+const dexLink=(sym,m)=>m?`<a href="https://dexscreener.com/solana/${m}" target="_blank" rel="noopener" style="color:var(--teal);text-decoration:none;font-weight:600">${sym} ↗</a>`:(sym||"?");
+const fmtP=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(2)+"K":"$"+(v>=1?v.toFixed(2):v.toFixed(5));
+const f2=v=>v!=null?Number(v).toFixed(2):"—";
+const f3=v=>v!=null?Number(v).toFixed(3):"—";
+
+function drawChart(d,i,entryIso,exitIso){
+ if(!d||d.error||!d.candles||d.candles.length<2)
+  return `<div class="sub" style="padding:6px 0">chart unavailable${d&&d.error?" ("+d.error+")":""} — <a href="https://dexscreener.com/solana/${d&&d.mint||""}" target="_blank" rel="noopener" style="color:var(--teal)">open on DexScreener ↗</a></div>`;
+ const W=760,H=210,PL=10,PR=10,PT=16,PB=20,cs=d.candles;
+ let lo=Math.min.apply(null,cs.map(c=>c[3])),hi=Math.max.apply(null,cs.map(c=>c[2]));
+ if(hi===lo){hi=lo*1.02+1e-9;lo=lo*0.98;}
+ const pad=(hi-lo)*0.10;hi+=pad;lo=Math.max(0,lo-pad);
+ const X=k=>PL+(W-PL-PR)*k/(cs.length-1),Y=v=>PT+(H-PT-PB)*(1-(v-lo)/(hi-lo));
+ const pts=cs.map((c,k)=>X(k).toFixed(1)+","+Y(c[4]).toFixed(1)).join(" ");
+ const area=PL+","+(H-PB)+" "+pts+" "+(W-PR)+","+(H-PB);
+ let gl="";
+ for(const f of [0.25,0.5,0.75]){const v=lo+(hi-lo)*f,y=Y(v);
+  gl+=`<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W-PR}" y2="${y.toFixed(1)}" stroke="#1B1E23"/><text x="${PL+3}" y="${(y-3).toFixed(1)}" fill="#8B949E" font-size="9">${fmtP(v)}</text>`;}
+ const tl=s=>`${s.getUTCMonth()+1}/${s.getUTCDate()} ${String(s.getUTCHours()).padStart(2,"0")}h`;
+ const t0=new Date(cs[0][0]*1000),t1=new Date(cs[cs.length-1][0]*1000);
+ let marks="";
+ const mark=(iso,label,color)=>{if(!iso)return;const ms=Date.parse(iso);if(isNaN(ms))return;
+  let bi=-1,bd=1e18;cs.forEach((c,k)=>{const dd=Math.abs(c[0]*1000-ms);if(dd<bd){bd=dd;bi=k;}});
+  if(bi<0||bd>5*3600*1000)return;
+  const x=X(bi);
+  marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
+ try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
+ return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
+ <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${(t1-t0)>=20*3600e3?"hourly price, last 48h":((t1-t0)>=2*3600e3?"hourly price":"1-minute price")} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
+ <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+ <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
+ ${gl}<polygon points="${area}" fill="url(#g${i})" opacity="0.22"/><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/>${marks}
+ </svg></div>`;
+}
+async function loadChart(i){
+ const el=document.getElementById("chart-"+i);if(!el)return;
+ const mint=el.dataset.mint;if(!mint){el.innerHTML='<div class="sub">no token address — chart unavailable</div>';return;}
+ if(chartCache[mint]){el.innerHTML=chartCache[mint];return;}
+ el.innerHTML='<div class="sub">loading price chart…</div>';
+ try{
+  const r=await fetch("/api/chart?mint="+encodeURIComponent(mint));const d=await r.json();
+  const html=drawChart(d,i,el.dataset.entry,el.dataset.exit);
+  el.innerHTML=html;chartCache[mint]=html;
+ }catch(e){el.innerHTML='<div class="sub">chart fetch failed</div>';}
+}
+
+function rcptHtml(x,i){
+ const r=x.receipt;if(!r)return"";
+ const e=r.entry||{},lv=r.live||{},f=r.final||{},tt=r.totals||{};
+ const sells=(r.sells||[]).map(s=>`<tr><td>${s.level!=null?Number(s.level).toFixed(2):"?"}x</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
+ const soldLine=lv.sold_usd>0?`grid sells: <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" level"+(lv.levels_sold.length>1?"s":"")+")":""}`:"";
+ const pnl=(tt.net_pnl!=null?tt.net_pnl:(f.net!=null?f.net-(e.stake||0):null));
+ return `<div style="padding:10px 16px">
+ <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
+ <table style="width:100%;font-size:12px"><tbody>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${f2(e.buy_tax||0)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}${lv.peak_mcap!=null?" · peak mcap "+mc(lv.peak_mcap,"SOL"):""}</td></tr>`:"")}
+ <tr><td style="color:var(--dim);padding-top:6px">EXIT ${f.reason||""} ${f.ts_iso||""}</td><td>${f.mcap_sol!=null?mc(f.mcap_sol,"SOL"):"—"}</td><td>${f.gross!=null?"gross $"+f2(f.gross):""}</td><td>${f.tax!=null?"tax $"+f3(f.tax):""}</td><td>${f.slippage!=null?"slip $"+f3(f.slippage):""}</td><td><b>net $${f.net!=null?f2(f.net):"—"}</b></td></tr>
+ <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}${tt.slippage_cost!=null?"slippage <b>$"+f2(tt.slippage_cost)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?sign(pnl)+"$"+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b> · held ${x.age_min!=null?x.age_min+" min":"?"}</td></tr>
+ </tbody></table></div>`;
+}
+
+function rcptOpen(o,i){
+ const rc=o.receipt||{},e=rc.entry||{},lv=rc.live||{};
+ const sells=(rc.sells||[]).map(s=>`<tr><td>${(s.level!=null?Number(s.level).toFixed(2):"?")+"x"}</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
+ const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" grid levels)":""}`:"no sells yet";
+ return `<div style="padding:10px 16px">
+ <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
+ <table style="width:100%;font-size:12px"><tbody>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${f2(e.buy_tax||0)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS SO FAR — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
+ <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · peak mcap ${lv.peak_mcap!=null?mc(lv.peak_mcap,"SOL"):"—"} · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
+ </tbody></table></div>`;
+}
+
+function renderBook(b){
+ const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
+ let h=`<div class="strip">
+ <div class="tile"><div class="k">Equity</div><div class="v ${cls(b.pnl_pct)}">${money(b.equity)}</div><div class="sub">${pill(b.pnl_pct)} vs $${(b.start||10000).toLocaleString()} start</div></div>
+ <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(b.balance)}</div><div class="sub">free to deploy</div></div>
+ <div class="tile"><div class="k">Deployed</div><div class="v">${money(b.deployed)}</div><div class="sub">${depPct}% of equity · open positions</div></div>
+ <div class="tile"><div class="k">Realized P&L</div><div class="v ${cls(b.realized)}">${(b.realized>0?"+":"")+money2(b.realized)}</div><div class="sub">win rate ${b.win_pct==null?"—":b.win_pct+"%"} · ${b.n_closed} closes</div></div>
+ </div>
+ <div class="grid"><div class="card book"><h2>${b.label}${b.error?` <span class="err">⚠ data</span>`:""}</h2>
+ <div class="bar"><i style="width:${depPct}%"></i></div>
+ <div class="barlabel">${money(b.deployed)} deployed (${depPct}%) · ${money(b.balance)} cash</div>
+ ${kv("Closed trades",b.n_closed)}
+ ${kv("Open positions",b.n_open)}
+ ${kv("Avg / median return",b.avg==null?"—":sign(b.avg)+"% / "+sign(b.median)+"%")}
+ ${kv("Best / worst",b.best==null?"—":sign(b.best)+"% / "+sign(b.worst)+"%")}
+ </div></div>`;
+ // open positions with receipts
+ let oh="";
  let oi=0;
- const rcptOpen=(o,i)=>{const rc=o.receipt||{};const e=rc.entry||{};const lv=rc.live||{};
-  const sells=(rc.sells||[]).map(s=>`<tr><td>${(s.level!=null?Number(s.level).toFixed(2):"?")+"x"}</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${(s.gross||0).toFixed(2)}</td><td>$${(s.tax||0).toFixed(3)}</td><td>$${(s.slippage||0).toFixed(3)}</td><td><b>$${(s.net||0).toFixed(2)}</b></td></tr>`).join("");
-  const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" grid levels)":""}`:"no sells yet";
-  return `<div style="padding:10px 16px">
-  <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
-  <table style="width:100%;font-size:12px"><tbody>
-  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${(e.buy_tax||0).toFixed(2)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
-  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS SO FAR — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
-  <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · peak mcap ${lv.peak_mcap!=null?mc(lv.peak_mcap,"SOL"):"—"} · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
-  </tbody></table></div>`};
- for(const b of r.books){for(const o of (b.open||[])){const i=oi++;
-  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.book||b.label}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td>${o.peak!=null?mc(o.peak,"SOL"):"—"}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}}
- $("openpos").innerHTML=oh;
+ for(const o of (b.open||[])){const i=oi++;
+  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td>${o.peak!=null?mc(o.peak,"SOL"):"—"}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="6" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
+ h+=`<div class="sec"><h2>Open positions — receipts for every coin bought (${(b.open||[]).length})</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Token</th><th>Age</th><th>Cost left</th><th>Peak MC</th><th>Sold</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ // closed trades with receipts
+ let ch="";
+ let ci=0;
+ for(const x of (b.recent||[])){const i=ci++;
+  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${mc(x.entry_mc,x.unit)}</td><td>${mc(x.exit_mc,x.unit)}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="6" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
+ h+=`<div class="sec"><h2>Closed trades — receipts (last ${(b.recent||[]).length} of ${b.n_closed})</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Token</th><th>Entry MC</th><th>Exit MC</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ return h;
+}
+
+function renderSys(r){
+ const t=r.totals;
+ let h=`<div class="strip">
+ <div class="tile"><div class="k">Portfolio equity</div><div class="v ${cls(t.pnl_pct)}">${money(t.equity)}</div><div class="sub">across ${r.books.length} books · ${sign(t.pnl_pct)}% vs $${(r.base||1).toLocaleString()}</div></div>
+ <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(t.cash)}</div><div class="sub">free to deploy</div></div>
+ <div class="tile"><div class="k">Deployed</div><div class="v">${money(t.deployed)}</div><div class="sub">open positions at remaining cost</div></div>
+ </div>`;
+ let lh="";
+ for(const l of r.lotteries){lh+=kv(l.label,`n=${l.n.toLocaleString()} · realized ${money(l.total)} · win ${l.win_pct==null?"—":l.win_pct+"%"}${l.error?` <span class="err">${l.error}</span>`:""}`);}
+ h+=`<div class="sec"><h2>Pump.fun launch lotteries (live-forward baselines)</h2><div class="card">${lh}</div></div>`;
+ const d=r.daemons;
+ h+=`<div class="sec"><h2>Daemon fleet</h2><div class="card">${kv("Units loaded",d.total)}${kv("Active",d.active,"up")}${kv("Failed",d.failed.length,d.failed.length?"dn":"up")}${d.failed.length?`<div class="sub">failed: ${d.failed.join(", ")}</div>`:""}</div></div>`;
+ return h;
+}
+
+function render(r){
+ lastR=r;
+ $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
+ const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"__sys",label:"Lotteries & fleet"}]);
+ if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
+ $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
+ document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
+ const bk=r.books.find(b=>b.name===activeTab);
+ $("view").innerHTML=bk?renderBook(bk):renderSys(r);
+ // wire receipts
  document.querySelectorAll(".obtn").forEach(b=>b.onclick=()=>{
   const i=b.dataset.o,row=document.getElementById("ro-"+i);
   const open=row.style.display!=="none";
@@ -447,53 +549,12 @@ function render(r){
   const key=row.getAttribute("data-key")||i;
   if(open)openKeys.delete(key);else{openKeys.add(key);loadChart("o"+i);}
  });
- document.querySelectorAll("#openpos tr[id^='ro-']").forEach(row=>{
+ document.querySelectorAll("#view tr[id^='ro-']").forEach(row=>{
   const key=row.getAttribute("data-key");
   if(key&&openKeys.has(key)){row.style.display="";
    const i=row.id.slice(3);const b=document.querySelector(".obtn[data-o='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart("o"+i);}
  });
- const fmtP=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(2)+"K":"$"+(v>=1?v.toFixed(2):v.toFixed(5));
- function drawChart(d,i,entryIso,exitIso){
-  if(!d||d.error||!d.candles||d.candles.length<2)
-   return `<div class="sub" style="padding:6px 0">chart unavailable${d&&d.error?" ("+d.error+")":""} — <a href="https://dexscreener.com/solana/${d&&d.mint||""}" target="_blank" rel="noopener" style="color:var(--teal)">open on DexScreener ↗</a></div>`;
-  const W=760,H=210,PL=10,PR=10,PT=16,PB=20,cs=d.candles;
-  let lo=Math.min.apply(null,cs.map(c=>c[3])),hi=Math.max.apply(null,cs.map(c=>c[2]));
-  if(hi===lo){hi=lo*1.02+1e-9;lo=lo*0.98;}
-  const pad=(hi-lo)*0.10;hi+=pad;lo=Math.max(0,lo-pad);
-  const X=k=>PL+(W-PL-PR)*k/(cs.length-1),Y=v=>PT+(H-PT-PB)*(1-(v-lo)/(hi-lo));
-  const pts=cs.map((c,k)=>X(k).toFixed(1)+","+Y(c[4]).toFixed(1)).join(" ");
-  const area=PL+","+(H-PB)+" "+pts+" "+(W-PR)+","+(H-PB);
-  let gl="";
-  for(const f of [0.25,0.5,0.75]){const v=lo+(hi-lo)*f,y=Y(v);
-   gl+=`<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W-PR}" y2="${y.toFixed(1)}" stroke="#1B1E23"/><text x="${PL+3}" y="${(y-3).toFixed(1)}" fill="#8B949E" font-size="9">${fmtP(v)}</text>`;}
-  const tl=s=>`${s.getUTCMonth()+1}/${s.getUTCDate()} ${String(s.getUTCHours()).padStart(2,"0")}h`;
-  const t0=new Date(cs[0][0]*1000),t1=new Date(cs[cs.length-1][0]*1000);
-  let marks="";
-  const mark=(iso,label,color)=>{if(!iso)return;const ms=Date.parse(iso);if(isNaN(ms))return;
-   let bi=-1,bd=1e18;cs.forEach((c,k)=>{const dd=Math.abs(c[0]*1000-ms);if(dd<bd){bd=dd;bi=k;}});
-   if(bi<0||bd>5*3600*1000)return;
-   const x=X(bi);
-   marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
-  try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
-  return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
-  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${(t1-t0)>=20*3600e3?"hourly price, last 48h":((t1-t0)>=2*3600e3?"hourly price":"1-minute price")} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
-  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-  <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
-  ${gl}<polygon points="${area}" fill="url(#g${i})" opacity="0.22"/><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/>${marks}
-  </svg></div>`;
- }
- async function loadChart(i){
-  const el=document.getElementById("chart-"+i);if(!el)return;
-  const mint=el.dataset.mint;if(!mint){el.innerHTML='<div class="sub">no token address — chart unavailable</div>';return;}
-  if(chartCache[mint]){el.innerHTML=chartCache[mint];return;}
-  el.innerHTML='<div class="sub">loading price chart…</div>';
-  try{
-   const r=await fetch("/api/chart?mint="+encodeURIComponent(mint));const d=await r.json();
-   const html=drawChart(d,i,el.dataset.entry,el.dataset.exit);
-   el.innerHTML=html;chartCache[mint]=html;
-  }catch(e){el.innerHTML='<div class="sub">chart fetch failed</div>';}
- }
  document.querySelectorAll(".rbtn").forEach(b=>b.onclick=()=>{
   const i=b.dataset.r,row=document.getElementById("rc-"+i);
   const open=row.style.display!=="none";
@@ -501,15 +562,12 @@ function render(r){
   const key=row.getAttribute("data-key")||i;
   if(open)openKeys.delete(key);else{openKeys.add(key);loadChart(i);}
  });
- document.querySelectorAll("#recent tr[id^='rc-']").forEach(row=>{
+ document.querySelectorAll("#view tr[id^='rc-']").forEach(row=>{
   const key=row.getAttribute("data-key");
   if(key&&openKeys.has(key)){row.style.display="";
    const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart(i);}
  });
- const d=r.daemons;
- $("fleet").innerHTML=`${kv("Units loaded",d.total)}${kv("Active",d.active,"up")}${kv("Failed",d.failed.length,d.failed.length?"dn":"up")}
- ${d.failed.length?`<div class="sub">failed: ${d.failed.join(", ")}</div>`:""}`;
  $("foot").textContent="MemecoinsAI custom dashboard · fake money only · equity = cash + remaining position cost";
 }
 async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
