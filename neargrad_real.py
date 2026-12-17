@@ -3,7 +3,7 @@
 
 Connects the validated paper strategy to a real Solana wallet:
 
-  signal   data/launch_trajectories.jsonl (entry: progress >= 0.80, age <= 6h)
+  signal   data/launch_trajectories.jsonl (entry: progress >= 0.85, age <= 6h)
   quote    GET  https://lite-api.jup.ag/swap/v2/order   (taker = wallet address)
   sign     node ~/.hermes/phantom/sign.js  (Phantom secret key, hex, mode 0600)
   land     POST https://lite-api.jup.ag/swap/v2/execute {signedTransaction, requestId}
@@ -48,7 +48,7 @@ NODE = os.path.expanduser("~/.hermes/phantom/node_modules")
 
 REAL = os.environ.get("NEARGRAD_REAL", "0") == "1"
 STAKE_SOL = float(os.environ.get("NEARGRAD_REAL_STAKE", "0.1"))
-NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
+NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.85"))  # 2026-12-17 friction-backtest winner: +47% EV vs 0.80
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
