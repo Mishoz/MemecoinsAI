@@ -50,6 +50,8 @@ REAL = os.environ.get("NEARGRAD_REAL", "0") == "1"
 STAKE_SOL = float(os.environ.get("NEARGRAD_REAL_STAKE", "0.1"))
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.85"))  # 2026-12-17 friction-backtest winner: +47% EV vs 0.80
 NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries bleed (2026-12-17 audit)
+NG_INFLOW_MIN = float(os.environ.get("NG_INFLOW_MIN", "0.005"))  # skip stalled entries
+_FLOW = {}  # mint -> [(ts, sol_raised)] rolling history
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
@@ -197,6 +199,27 @@ def close_position(state, key, p, exit_mcap, reason):
          p["receipt"]["final"]["expected_sol"], sig))
 
 
+def inflow_rate(mint):
+    """SOL inflow over ~15 min as %/min of raised; None if insufficient history."""
+    h = _FLOW.get(mint) or []
+    if len(h) < 2:
+        return None
+    ts1, sr1 = h[-1]
+    if sr1 <= 0 or ts1 <= 0:
+        return None
+    cutoff = ts1 - 900
+    old = h[0]
+    for x in h:
+        if x[0] <= cutoff:
+            old = x
+        else:
+            break
+    dt = ts1 - old[0]
+    if dt < 600:
+        return None
+    return ((sr1 - old[1]) / dt * 60.0) / sr1
+
+
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     state = load_state()
@@ -221,9 +244,20 @@ def main():
                 prog = float(r.get("progress", 0) or 0)
                 mcap = float(r.get("mcap_sol", 0) or 0)
                 age = float(r.get("age_sec", 0) or 0)
+                try:
+                    _sr = float(r.get("sol_raised", 0) or 0)
+                    _ts = float(r.get("ts", 0) or 0)
+                    if _sr > 0 and _ts > 0:
+                        h = _FLOW.setdefault(mint, [])
+                        h.append((_ts, _sr))
+                        if len(h) > 80:
+                            del h[:-80]
+                except Exception:
+                    pass
                 p = still_open.get(mint)
                 if p is None:
-                    if NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0 and mint not in open_by_mint:
+                    fl = inflow_rate(mint) if (NG_PROGRESS <= prog <= NG_PROG_MAX and mcap > 0) else None
+                    if NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0 and mint not in open_by_mint and (fl is None or fl >= NG_INFLOW_MIN):
                         amount = int(STAKE_SOL * 1e9)
                         order = jup_order(SOL_MINT, mint, amount, taker)
                         if not order or not order.get("outAmount"):

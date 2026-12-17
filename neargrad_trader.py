@@ -36,6 +36,8 @@ START_BALANCE = 10_000.0
 STAKE = 100.0
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
 NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries: 33% win / deep tail (2026-12-17 audit)
+NG_INFLOW_MIN = float(os.environ.get("NG_INFLOW_MIN", "0.005"))  # skip stalled entries: inflow < 0.5%/min of raised
+_FLOW = {}  # mint -> [(ts, sol_raised)] rolling history for the inflow filter
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))   # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))  # position life cap
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))         # 2% haircut per tranche
@@ -113,6 +115,27 @@ def close_position(state, p, exit_mcap, reason):
         (p.get("symbol"), p["mint"][:8], reason, exit_mcap, 100 * trade["outcome"]))
 
 
+def inflow_rate(mint):
+    """SOL inflow over ~15 min as %/min of raised; None if insufficient history."""
+    h = _FLOW.get(mint) or []
+    if len(h) < 2:
+        return None
+    ts1, sr1 = h[-1]
+    if sr1 <= 0 or ts1 <= 0:
+        return None
+    cutoff = ts1 - 900
+    old = h[0]
+    for x in h:
+        if x[0] <= cutoff:
+            old = x
+        else:
+            break
+    dt = ts1 - old[0]
+    if dt < 600:
+        return None
+    return ((sr1 - old[1]) / dt * 60.0) / sr1
+
+
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     state = load_state()
@@ -136,11 +159,23 @@ def main():
                 prog = float(r.get("progress", 0) or 0)
                 mcap = float(r.get("mcap_sol", 0) or 0)
                 age = float(r.get("age_sec", 0) or 0)
+                try:
+                    _sr = float(r.get("sol_raised", 0) or 0)
+                    _ts = float(r.get("ts", 0) or 0)
+                    if _sr > 0 and _ts > 0:
+                        h = _FLOW.setdefault(mint, [])
+                        h.append((_ts, _sr))
+                        if len(h) > 80:
+                            del h[:-80]
+                except Exception:
+                    pass
                 p = still_open.get(mint)
                 if p is None:
                     # candidate entry
+                    fl = inflow_rate(mint) if (NG_PROGRESS <= prog <= NG_PROG_MAX and mcap > 0) else None
                     if (NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0
-                            and mint not in open_by_mint and state["balance"] >= STAKE):
+                            and mint not in open_by_mint and state["balance"] >= STAKE
+                            and (fl is None or fl >= NG_INFLOW_MIN)):
                         open_by_mint[mint] = {"mint": mint, "symbol": r.get("symbol"),
                                               "entry_mcap": mcap, "entry_prog": prog,
                                               "stake": STAKE, "sold_usd": 0.0,
