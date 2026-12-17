@@ -25,13 +25,18 @@ BondingCurve account layout (pump.fun program 6EF8…BEwF6P, discriminator
     u64  token_total_supply       (1e15 = 1B tokens @ 6 decimals)
     bool complete                 (bonding curve finished → graduation)
 
-Market-cap proxy (documented, approximate):
-    mcap_sol ≈ (real_sol / 1e9) × (total_supply / real_token)
-  Calibrated within ~6% of PumpPortal's marketCapSol on a live sample
-  (2026-12-06). It is monotonic with net buying (reserves rising / tokens
-  falling ⇒ mcap up). Raw reserves are logged on every snapshot so the
-  formula can be recalibrated offline against graduated-token DEX prices.
-  The unambiguous signals are real_sol (SOL raised) and `complete`.
+Market cap (exact, T35 recalibration 2026-12-17):
+    mcap_sol = (real_sol + 30)² / 32.19
+  pump.fun's bonding curve is a constant-product on VIRTUAL reserves:
+  (real_sol + 30) × virtual_token = 32.19 × total_supply, with
+  virtual_token = total_supply × (1.2799 − progress). Verified on-chain
+  2026-12-17 across 6 live accounts (v_sol − real_sol = 30.0000 exactly;
+  invariant holds to 4 digits) and against PumpPortal's marketCapSol field
+  (5+ digit agreement, e.g. TAC create: 47.4029 = (9.0628+30)²/32.19).
+  The superseded proxy r_sol × supply / r_tok diverged as r_tok → 0 near
+  curve completion and inflated ~14× (TAC read 5,197 SOL at progress
+  0.985; curve-peak ≈369 SOL, DEX post-migration high ≈531). Raw reserves
+  are still logged on every snapshot.
 
 Data sources:
   PumpPortal WebSocket subscribeNewToken (free) — launch detection + the
@@ -123,6 +128,12 @@ MIN_GRADUATION_SOL = 10.0
 # starts at 0.2069 for every token, not 0. Two independent frozen mints
 # (FBg85…, Cspaibq…) decode to exactly this state on-chain.
 BASELINE_PROGRESS = 0.2069
+# T35 curve constants (2026-12-17, on-chain verified across 6 live accounts):
+#   v_sol_reserves == real_sol + 30 SOL exactly; the curve is constant-product
+#   on virtual reserves: (real_sol + 30) × v_tok = 32.19 × supply, with
+#   v_tok = supply × (1.2799 − progress). Marginal price ⇒ mcap formula below.
+VIRTUAL_SOL_OFFSET = 30.0
+CURVE_K = 32.19
 BELOW_BASELINE_EPS = 0.002    # advisory flag margin (flag below 0.2049)
 STATIC_QUIET_SEC = 240.0      # progress unchanged this long + < DEAD_SOL
                               # ⇒ dead-on-arrival (static_curve) flag
@@ -173,14 +184,15 @@ def decode_bonding_curve(raw: Optional[bytes]) -> Optional[dict]:
 def curve_metrics(bc: dict) -> dict:
     """Derive launch-window metrics from raw reserves. Pure — tested offline.
 
-    mcap_sol is an approximate, monotonic-with-buying proxy (see module
-    docstring). sol_raised and complete are exact.
+    mcap_sol is the EXACT marginal market cap (T35, 2026-12-17):
+    (real_sol + 30)² / 32.19 — see module docstring for the curve invariant.
+    sol_raised and complete are exact.
     """
     r_sol = bc["real_sol"] / LAMPORTS_PER_SOL
     r_tok = bc["real_token"] / TOKEN_DECIMALS
     supply_tok = bc["total_supply"] / TOKEN_DECIMALS
-    if r_tok > 0 and supply_tok > 0:
-        mcap_sol = r_sol * supply_tok / r_tok
+    if supply_tok > 0:
+        mcap_sol = (r_sol + VIRTUAL_SOL_OFFSET) ** 2 / CURVE_K
     else:
         mcap_sol = 0.0
     # real_token treated as tokens still on the curve; progress = sold share.
