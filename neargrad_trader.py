@@ -157,6 +157,7 @@ def main():
                 # --- track an open position ---
                 if mcap > 0:
                     p["peak_mcap"] = max(p["peak_mcap"], mcap)
+                    p["last_mcap"] = mcap
                 ratio = mcap / p["entry_mcap"] if (mcap and p["entry_mcap"]) else 0
                 # grid sell: one tranche per crossed level
                 for i, lvl in enumerate(TRANCHE_LEVELS):
@@ -184,6 +185,19 @@ def main():
                     close_position(state, p, mcap, reason)
                     open_by_mint.pop(mint, None)
                     still_open.pop(mint, None)
+            # max-age close for positions whose mint stopped streaming: the
+            # row-driven close above only fires when a NEW trajectory row for
+            # the mint arrives, so a mint that leaves the stream would stay
+            # open forever and its loss would never be realized (zombie bug:
+            # 196 opens, median age 12.6h, zero max_age closes).
+            for mint, p in list(still_open.items()):
+                age_min = (time.time() - p["entered_ts"]) / 60.0
+                if age_min >= NG_MAX_AGE_MIN:
+                    mcap = p.get("last_mcap") or p.get("entry_mcap") or 0
+                    if mcap > 0:
+                        close_position(state, p, mcap, "max_age")
+                        open_by_mint.pop(mint, None)
+                        still_open.pop(mint, None)
             state["open"] = list(still_open.values())
             save_state(state)
         except Exception as e:
