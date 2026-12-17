@@ -58,6 +58,7 @@ def book_report(name, label, state_f, trades_f):
         rep["deployed"] = round(deployed, 2)
         rep["equity"] = round(cash + deployed, 2)
         rep["pnl_pct"] = round((cash + deployed) / STARTS.get(name, START) * 100 - 100, 1)
+        rep["start"] = STARTS.get(name, START)
         rep["n_open"] = len(opens)
         for o in opens[:40]:
             sym = o.get("symbol") or o.get("sym") or o.get("ticker") or "?"
@@ -100,7 +101,7 @@ def book_report(name, label, state_f, trades_f):
                 realized += rec - stake
                 rets.append(r)
                 sym = t.get("symbol") or t.get("sym") or t.get("ticker") or "?"
-                if name == "neargrad":
+                if name in ("neargrad", "neargrad_tax", "neargrad_v2"):
                     ent, ex, unit = t.get("entry_mcap"), t.get("exit_mcap"), "SOL"
                 elif name == "traction":
                     ent, ex, unit = t.get("entry_mc"), t.get("exit_fdv"), "$"
@@ -236,15 +237,25 @@ def token_chart(mint):
             best = max(pairs, key=lambda p: (p.get("liquidity") or {}).get("usd") or 0)
             pool = best.get("pairAddress")
             sym = (best.get("baseToken") or {}).get("symbol") or ""
-            req2 = urllib.request.Request(
-                "https://api.geckoterminal.com/api/v2/networks/solana/pools/"
-                + pool + "/ohlcv/hour?limit=48&currency=usd",
-                headers={"User-Agent": "memecoinsai-dashboard/1.0", "Accept": "application/json"})
-            with urllib.request.urlopen(req2, timeout=12) as r2:
-                ohlcv = json.loads(r2.read())
-            attrs = ((ohlcv.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
-            candles = [[int(a[0]), float(a[1]), float(a[2]), float(a[3]), float(a[4])]
-                       for a in attrs if a and len(a) >= 5]
+            def fetch_ohlcv(bucket):
+                req2 = urllib.request.Request(
+                    "https://api.geckoterminal.com/api/v2/networks/solana/pools/"
+                    + pool + "/ohlcv/" + bucket + "?limit=48&currency=usd",
+                    headers={"User-Agent": "memecoinsai-dashboard/1.0", "Accept": "application/json"})
+                with urllib.request.urlopen(req2, timeout=12) as r2:
+                    ohlcv = json.loads(r2.read())
+                attrs = ((ohlcv.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+                return [[int(a[0]), float(a[1]), float(a[2]), float(a[3]), float(a[4])]
+                        for a in attrs if a and len(a) >= 5]
+            candles = fetch_ohlcv("hour")
+            if len(candles) < 2:
+                # young token: hourly has too few bars -> fall back to 5-minute data
+                try:
+                    minute = fetch_ohlcv("minute")
+                    if len(minute) > len(candles):
+                        candles = minute
+                except Exception:
+                    pass
             candles.sort(key=lambda c: c[0])
             payload = {"mint": mint, "symbol": sym, "pool": pool, "candles": candles}
             if not candles:
@@ -359,7 +370,7 @@ function render(r){
   const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
   bh+=`<div class="card book"><h2>${b.label}${b.error?` <span class="err">⚠ data</span>`:""}</h2>
   <div class="eq ${cls(b.pnl_pct)}">${money(b.equity)}</div>
-  ${pill(b.pnl_pct)} <span class="sub">equity vs $10,000 start</span>
+  ${pill(b.pnl_pct)} <span class="sub">equity vs $${(b.start||10000).toLocaleString()} start</span>
   <div class="bar"><i style="width:${depPct}%"></i></div>
   <div class="barlabel">${money(b.deployed)} deployed (${depPct}%) · ${money(b.balance)} cash</div>
   ${kv("Realized P&L",(b.realized>0?"+":"")+money2(b.realized),cls(b.realized))}
@@ -420,7 +431,7 @@ function render(r){
    marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
   try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
   return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
-  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — hourly price, last 48h</span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
+  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${((t1-t0)/3600)>=20?"hourly price, last 48h":((t1-t0)/3600)>=2?"hourly price":"1-minute price"} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
   <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
   <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
   ${gl}<polygon points="${area}" fill="url(#g${i})" opacity="0.22"/><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/>${marks}
