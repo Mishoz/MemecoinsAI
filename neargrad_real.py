@@ -49,6 +49,7 @@ NODE = os.path.expanduser("~/.hermes/phantom/node_modules")
 REAL = os.environ.get("NEARGRAD_REAL", "0") == "1"
 STAKE_SOL = float(os.environ.get("NEARGRAD_REAL_STAKE", "0.1"))
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.85"))  # 2026-12-17 friction-backtest winner: +47% EV vs 0.80
+NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries bleed (2026-12-17 audit)
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
@@ -222,7 +223,7 @@ def main():
                 age = float(r.get("age_sec", 0) or 0)
                 p = still_open.get(mint)
                 if p is None:
-                    if prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0 and mint not in open_by_mint:
+                    if NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0 and mint not in open_by_mint:
                         amount = int(STAKE_SOL * 1e9)
                         order = jup_order(SOL_MINT, mint, amount, taker)
                         if not order or not order.get("outAmount"):
