@@ -41,6 +41,8 @@ NG_INFLOW_MIN = float(os.environ.get("NG_INFLOW_MIN", "0.005"))  # skip stalled 
 _FLOW = {}  # mint -> [(ts, sol_raised)] rolling history for the inflow filter
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))    # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))   # position life cap
+NG_DAILY_LOSS_PCT = float(os.environ.get("NG_DAILY_LOSS_PCT", "0.08"))  # daily loss circuit breaker: pause entries below -8% of start equity (UTC day)
+NG_DEAD_DD_PCT = float(os.environ.get("NG_DEAD_DD_PCT", "0.20"))  # dead-coin filter: skip entries more than this fraction below the mint's high since launch
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))          # 2% haircut per sell
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
@@ -114,6 +116,7 @@ def close_position(state, p, exit_mcap, reason):
     tax, slip, net = sell_leg(gross)
     net = max(net, 0.0)
     state["balance"] += net
+    state["day_pnl"] = float(state.get("day_pnl", 0.0)) + ((net) + float(p.get("sold_usd", 0.0)) - float(p.get("stake", 0.0)))
     rc = p["receipt"]
     rc["final"] = {"reason": reason, "ts_iso": now_iso(), "mcap_sol": exit_mcap,
                    "gross": round(gross, 4), "tax": round(tax, 4),
@@ -199,7 +202,19 @@ def main():
                 p = still_open.get(mint)
                 if p is None:
                     fl = inflow_rate(mint) if (NG_PROGRESS <= prog <= NG_PROG_MAX and mcap > 0) else None
-                    if (NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0
+                    _day = time.strftime("%Y-%m-%d", time.gmtime())
+                    if state.get("day") != _day:
+                        state["day"] = _day
+                        state["day_pnl"] = 0.0
+                    _day_ok = float(state.get("day_pnl", 0.0)) > -START_BALANCE * NG_DAILY_LOSS_PCT
+                    # dead-coin filter: skip coins already bleeding far below their launch high
+                    _h = _FLOW.get(mint) or []
+                    if len(_h) >= 6:
+                        _rs_pk = max((float(x[1] or 0) for x in _h), default=0.0)
+                        if _rs_pk > 0 and mcap < (_rs_pk + 30.0) ** 2 / 32.19 * (1.0 - NG_DEAD_DD_PCT):
+                            continue
+
+                    if (_day_ok and NG_PROGRESS <= prog <= NG_PROG_MAX and age <= NG_MAX_AGE_S and mcap > 0
                             and mint not in open_by_mint and state["balance"] >= TOTAL_COST
                             and (fl is None or fl >= NG_INFLOW_MIN)):
                         p = {"mint": mint, "symbol": r.get("symbol"),

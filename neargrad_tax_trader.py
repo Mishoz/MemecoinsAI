@@ -38,6 +38,7 @@ SELL_TAX = float(os.environ.get("NG_TAX_SELL", "0.01"))  # 1% tax on every sell
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))    # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))   # position life cap
+NG_DAILY_LOSS_PCT = float(os.environ.get("NG_DAILY_LOSS_PCT", "0.08"))  # daily loss circuit breaker: pause entries below -8% of start equity (UTC day)
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))          # 2% haircut per sell
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
@@ -111,6 +112,7 @@ def close_position(state, p, exit_mcap, reason):
     tax, slip, net = sell_leg(gross)
     net = max(net, 0.0)
     state["balance"] += net
+    state["day_pnl"] = float(state.get("day_pnl", 0.0)) + ((net) + float(p.get("sold_usd", 0.0)) - float(p.get("stake", 0.0)))
     rc = p["receipt"]
     rc["final"] = {"reason": reason, "ts_iso": now_iso(), "mcap_sol": exit_mcap,
                    "gross": round(gross, 4), "tax": round(tax, 4),
@@ -164,7 +166,13 @@ def main():
                 age = float(r.get("age_sec", 0) or 0)
                 p = still_open.get(mint)
                 if p is None:
-                    if (prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0
+                    _day = time.strftime("%Y-%m-%d", time.gmtime())
+                    if state.get("day") != _day:
+                        state["day"] = _day
+                        state["day_pnl"] = 0.0
+                    _day_ok = float(state.get("day_pnl", 0.0)) > -START_BALANCE * NG_DAILY_LOSS_PCT
+
+                    if (_day_ok and prog >= NG_PROGRESS and age <= NG_MAX_AGE_S and mcap > 0
                             and mint not in open_by_mint and state["balance"] >= TOTAL_COST):
                         p = {"mint": mint, "symbol": r.get("symbol"),
                              "entry_mcap": mcap, "entry_prog": prog,

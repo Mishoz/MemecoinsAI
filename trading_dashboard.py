@@ -47,14 +47,18 @@ def recovery(t):
 
 
 def _iso(ts):
-    if not ts:
-        return None
+    # Normalize any timestamp field to UTC ISO; pass ISO strings through.
     try:
+        if ts is None:
+            return None
+        if isinstance(ts, str):
+            t0 = ts.strip()
+            if "T" in t0:
+                return t0
+            ts = float(t0)
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(ts)))
     except Exception:
         return None
-
-
 def synth_receipt(t, stake, rec, r):
     """Build a receipt for closed trades whose ledger row has none."""
     return {
@@ -65,7 +69,7 @@ def synth_receipt(t, stake, rec, r):
                  "levels_sold": t.get("sold_levels") or [],
                  "peak_mcap": t.get("peak_mcap")},
         "final": {"reason": t.get("exit_reason"),
-                  "ts_iso": t.get("exited_iso") or _iso(t.get("exited_ts")),
+                  "ts_iso": t.get("exited_iso") or (t.get("exited_ts") if isinstance(t.get("exited_ts"), str) else _iso(t.get("exited_ts"))),
                   "mcap_sol": t.get("exit_mcap"), "net": rec},
         "totals": {"net_pnl": round(rec - stake, 2), "pnl_pct": round(r, 1),
                    "total_cost": stake, "net_received": round(rec, 2)},
@@ -429,10 +433,12 @@ function drawChart(d,i,entryIso,exitIso){
  const t0=new Date(cs[0][0]*1000),t1=new Date(cs[cs.length-1][0]*1000);
  let marks="";
  const mark=(iso,label,color)=>{if(!iso)return;const ms=Date.parse(iso);if(isNaN(ms))return;
-  let bi=-1,bd=1e18;cs.forEach((c,k)=>{const dd=Math.abs(c[0]*1000-ms);if(dd<bd){bd=dd;bi=k;}});
-  if(bi<0||bd>5*3600*1000)return;
-  const x=X(bi);
-  marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-70).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label}</text>`;};
+  const span=Math.max(1,t1.getTime()-t0.getTime());
+  if(ms<t0.getTime()-3600e3||ms>t1.getTime()+3600e3)return;
+  const xf=Math.max(0,Math.min(1,(ms-t0.getTime())/span));
+  const x=PL+(W-PL-PR)*xf;
+  const nd=new Date(ms);const hh=String(nd.getUTCHours()).padStart(2,"0")+":"+String(nd.getUTCMinutes()).padStart(2,"0");
+  marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-96).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label} ${hh}</text>`;};
  try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
  return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${(t1-t0)>=20*3600e3?"hourly price, last 48h":((t1-t0)>=2*3600e3?"hourly price":"1-minute price")} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
@@ -450,6 +456,13 @@ async function loadChart(i){
   const r=await fetch("/api/chart?mint="+encodeURIComponent(mint));const d=await r.json();
   const html=drawChart(d,i,el.dataset.entry,el.dataset.exit);
   el.innerHTML=html;chartCache[mint]=html;
+  try{const cs=(d&&d.candles)||[];if(cs.length){
+   const cv=iso=>{if(!iso)return null;const ms=Date.parse(iso);if(isNaN(ms))return null;let b=null;for(const c of cs){if(c[0]*1000<=ms)b=c;else break;}return b?b[4]:null;};
+   const em=parseFloat(el.dataset.entrymc||0),xm=parseFloat(el.dataset.exitmc||0);
+   const fs=(u,m)=>{if(u==null)return"—";const v=u/56.49;return v.toFixed(0)+" SOL"+(m>0&&Math.abs(v-m)/m>0.25?" !":"");};
+   const dv=document.createElement("div");dv.style.cssText="color:#8B949E;font-size:10px;margin-top:3px";
+   dv.textContent="chart-verified — at BUY "+fs(cv(el.dataset.entry),em)+" · at EXIT "+fs(cv(el.dataset.exit),xm)+" (GeckoTerminal USD / 56.49; ! = model mcap differs >25% from chart — P&L uses the curve model)";
+   el.appendChild(dv);}}catch(e2){}
  }catch(e){el.innerHTML='<div class="sub">chart fetch failed</div>';}
 }
 
@@ -460,7 +473,7 @@ function rcptHtml(x,i){
  const soldLine=lv.sold_usd>0?`grid sells: <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" level"+(lv.levels_sold.length>1?"s":"")+")":""}`:"";
  const pnl=(tt.net_pnl!=null?tt.net_pnl:(f.net!=null?f.net-(e.stake||0):null));
  return `<div style="padding:10px 16px">
- <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
+ <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" data-entrymc="${e.mcap_sol!=null?e.mcap_sol:""}" data-exitmc="${f.mcap_sol!=null?f.mcap_sol:""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${f2(e.buy_tax||0)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}${lv.peak_mcap!=null?" · peak mcap "+mc(lv.peak_mcap,"SOL"):""}</td></tr>`:"")}
