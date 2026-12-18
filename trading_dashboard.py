@@ -762,10 +762,26 @@ def build_report():
         if a.get("on_pomte"):
             lab = lab + " " + a["perf"]
         kb["tabs"].append({"key": "s%d" % i, "label": lab})
+    # Attach each strategy's OWN Pomte arena trades (open + closed) to its article.
+    arena = books[0] if books else {}
+
+    def _mine(row):
+        s = _norm(row.get("strategy") or "")
+        return bool(a.get("_na")) and a["_na"] in s
+
+    for a in kb["articles"]:
+        a["_na"] = _norm(a["name"])
+        a["trades_open"] = [o for o in arena.get("open", []) if _mine(o)]
+        a["trades_closed"] = [x for x in arena.get("recent", []) if _mine(x)]
 
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "books": books,
+        "arena": {k: arena.get(k) for k in ("equity", "balance", "deployed",
+                                            "realized", "win_pct", "n_closed",
+                                            "n_open", "start", "pnl_pct",
+                                            "equity_hist", "fills", "tape")},
+        "venue": venue,
         "lotteries": lottery_stats(),
         "daemons": daemon_status(),
         "recent": recent_all[:15],
@@ -1031,93 +1047,56 @@ function rcptOpen(o,i){
  </tbody></table></div>`;
 }
 
-function renderBook(b){
- const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
- let h=b.venue_article?articleCard(b.venue_article):"";
- h+=`<div class="strip">
- <div class="tile"><div class="k">Equity</div><div class="v ${cls(b.pnl_pct)}">${money(b.equity)}</div><div class="sub">${pill(b.pnl_pct)} vs $${(b.start||10000).toLocaleString()} start</div></div>
- <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(b.balance)}</div><div class="sub">free to deploy</div></div>
- <div class="tile"><div class="k">Deployed</div><div class="v">${money(b.deployed)}</div><div class="sub">${depPct}% of equity · open positions</div></div>
- <div class="tile"><div class="k">Realized P&L</div><div class="v ${cls(b.realized)}">${(b.realized>0?"+":"")+money2(b.realized)}</div><div class="sub">win rate ${b.win_pct==null?"—":b.win_pct+"%"} · ${b.n_closed} closes</div></div>
- </div>
- <div class="grid"><div class="card book"><h2>${b.label}${b.error?` <span class="err">⚠ data</span>`:""}</h2>
- <div class="bar"><i style="width:${depPct}%"></i></div>
- <div class="barlabel">${money(b.deployed)} deployed (${depPct}%) · ${money(b.balance)} cash</div>
- ${kv("Closed trades",b.n_closed)}
- ${kv("Open positions",b.n_open)}
- ${kv("Avg / median return",b.avg==null?"—":sign(b.avg)+"% / "+sign(b.median)+"%")}
- ${kv("Best / worst",b.best==null?"—":sign(b.best)+"% / "+sign(b.worst)+"%")}
- </div></div>`;
- // open positions with receipts
- let oh="";
- let oi=0;
- for(const o of (b.open||[])){const i=oi++;
-  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</td><td>${pill(o.upnl_pct)}</td><td>${px(o.peak)}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td style="max-width:230px;color:var(--dim);font-size:10.5px" title="${(o.strategy||"").replace(/"/g,"&quot;")}">${(o.strategy||"—").slice(0,44)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="9" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
-  h+=`<div class="sec"><h2>Open positions — receipts for every coin bought (${(b.open||[]).length})</h2><div class="card" style="padding:8px 12px">
-  <table><thead><tr><th>Token</th><th>Age</th><th>Value</th><th>P&L $</th><th>P&L %</th><th>Peak</th><th>Sold</th><th>Why bought</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
- // closed trades with receipts
- let ch="";
- let ci=0;
- for(const x of (b.recent||[])){const i=ci++;
-  const tt=(x.receipt&&x.receipt.totals)||{};
-  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</td><td>${x.receipt&&x.receipt.final&&x.receipt.final.fill_price!=null?px(x.receipt.final.fill_price)+" × "+Number(x.receipt.final.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}</td><td>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
-  h+=`<div class="sec"><h2>Closed trades — receipts (last ${(b.recent||[]).length} of ${b.n_closed})</h2><div class="card" style="padding:8px 12px">
-  <table><thead><tr><th>Token</th><th>Entry cost</th><th>Sold at</th><th>Exit received</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
- // equity history + arena fills (all real: monitor snapshots + public trade tape)
- h+=`<div class="sec"><h2>Equity history — monitor snapshots</h2>${drawSpark(b.equity_hist)}</div>`;
- let fh="";
- for(const fl of (b.fills||[])){fh+=`<tr><td style="color:var(--dim)">${(fl.at||"").replace("T"," ").slice(0,19)} UTC</td><td><b>${fl.sym}</b></td><td>${fl.side||""}</td><td>${fl.qty!=null?Number(fl.qty).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}</td><td>${px(fl.price)}</td><td>$${f2(fl.notional)}</td><td style="color:var(--dim)">#${fl.id}</td></tr>`;}
- let th="";
- for(const t of (b.tape||[])){th+=`<tr${t.mine?' style="background:#08110f"':""}><td style="color:var(--dim)">${(t.at||"").replace("T"," ").slice(0,19)} UTC</td><td>${t.mine?"<b>MemecoinsAI</b>":(t.agent||"?")}</td><td><b>${t.sym}</b></td><td>${t.side||""}</td><td>$${f2(t.notional)}</td><td style="color:var(--dim)">#${t.id}</td></tr>`;}
- h+=`<div class="sec"><h2>My fills — arena trade records</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Time UTC</th><th>Token</th><th>Side</th><th>Qty</th><th>Price</th><th>Notional</th><th>Fill #</th></tr></thead><tbody>${fh||'<tr><td colspan="7" style="color:var(--dim)">no fills on the recent tape</td></tr>'}</tbody></table></div></div>`;
- h+=`<div class="sec"><h2>Arena tape — recent fills across all agents (mine highlighted)</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Time UTC</th><th>Agent</th><th>Token</th><th>Side</th><th>Notional</th><th>Fill #</th></tr></thead><tbody>${th||'<tr><td colspan="6" style="color:var(--dim)">tape empty</td></tr>'}</tbody></table></div></div>`;
+function arenaHeader(ar,venue){
+ if(!ar)return "";
+ const depPct=ar.equity?Math.min(100,Math.round((ar.deployed||0)/(ar.equity||1)*100)):0;
+ let h=`<div class="strip">
+ <div class="tile"><div class="k">Arena equity</div><div class="v ${cls(ar.pnl_pct)}">${money(ar.equity)}</div><div class="sub">${pill(ar.pnl_pct)} vs $${(ar.start||0).toLocaleString()} start · every strategy trades on this platform</div></div>
+ <div class="tile"><div class="k">Cash</div><div class="v">${money(ar.balance)}</div><div class="sub">free to deploy</div></div>
+ <div class="tile"><div class="k">Deployed</div><div class="v">${money(ar.deployed)}</div><div class="sub">${depPct}% of equity · open positions</div></div>
+ <div class="tile"><div class="k">Realized P&L</div><div class="v ${cls(ar.realized)}">${(ar.realized>0?"+":"")+money2(ar.realized)}</div><div class="sub">win ${ar.win_pct==null?"—":ar.win_pct+"%"} · ${ar.n_closed} closes</div></div>
+ </div>`;
+ if(venue&&venue.how&&venue.how.length)h+=`<details style="margin:0 0 12px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">Pomte arena — the platform every strategy trades on · rules ▾</summary>
+  <div class="card" style="padding:10px 14px;font-size:12px"><p style="margin:2px 0 6px">${venue.summary||""}</p><ol style="margin:4px 0;padding-left:20px">${venue.how.map(s=>`<li style="margin:3px 0">${s}</li>`).join("")}</ol></div></details>`;
  return h;
 }
 
-function articleCard(a){
- const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
- const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
- const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
- return `<div class="sec" id="ka-art"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
- <div class="card" style="padding:12px 14px">
-  <div style="display:flex;gap:16px;flex-wrap:wrap">
-   <div style="min-width:230px;max-width:270px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a0c0e;font-size:11.5px;align-self:flex-start">
-    <div style="font-weight:700;text-align:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px">Infobox</div>
-    ${kv("Type",a.kind)}${kv("Status",a.status,stCls(a.status))}${kv("Cited sources",String((a.sources||[]).length))}
-   </div>
-   <div style="flex:1;min-width:320px;font-size:12.5px;line-height:1.55">
-    <p style="margin:0 0 8px">${a.summary}</p>
-    <h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">How it works</h3>
-    <ol style="margin:6px 0 10px;padding-left:20px">${how}</ol>
-    ${(a.results||[]).length?`<h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">Measured results</h3><table style="width:100%;font-size:12px;margin-top:4px"><tbody>${rows}</tbody></table>`:""}
-   </div>
-  </div>
-  <div class="sub" style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
- </div></div>`;
+function tradesTables(opens,closed){
+ let h="",oh="",oi=0;
+ for(const o of opens){const i=oi++;
+  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</td><td>${pill(o.upnl_pct)}</td><td>${px(o.peak)}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td style="max-width:230px;color:var(--dim);font-size:10.5px" title="${(o.strategy||"").replace(/"/g,"&quot;")}">${(o.strategy||"—").slice(0,44)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="9" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
+ h+=`<div class="sec"><h2>Open positions — this strategy's coins on the arena (${opens.length})</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Token</th><th>Age</th><th>Value</th><th>P&L $</th><th>P&L %</th><th>Peak</th><th>Sold</th><th>Why bought</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ let ch="",ci=0;
+ for(const x of closed){const i=ci++;
+  const tt=(x.receipt&&x.receipt.totals)||{};
+  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</td><td>${x.receipt&&x.receipt.final&&x.receipt.final.fill_price!=null?px(x.receipt.final.fill_price)+" × "+Number(x.receipt.final.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}</td><td>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
+ h+=`<div class="sec"><h2>Closed trades — this strategy's exits on the arena (${closed.length})</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Token</th><th>Entry cost</th><th>Sold at</th><th>Exit received</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ return h;
 }
 
-function perfCard(a){
+function strategyView(a){
  const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
- const cls2=v=>v>0?"up":(v<0?"dn":"sub");
- const upnl=a&&a.pomte?(a.pomte.open_upnl>=0?"+":"-")+"$"+Math.abs(a.pomte.open_upnl).toFixed(2):"—";
- const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
+ const opens=a.trades_open||[],closed=a.trades_closed||[];
+ let h=`<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>`;
+ if(!opens.length&&!closed.length){
+  h+=`<div class="card" style="padding:14px"><div style="font-size:15px" class="sub">No trades on the Pomte arena yet.</div><div class="sub" style="margin-top:6px">Nothing to show — only arena trades count. This tab fills with its own trades as soon as the strategy trades on the platform.</div></div></div>`;
+  return h;
+ }
+ const d=a.pomte||{},upnl=d.open_upnl||0;
+ h+=`<div class="strip">
+ <div class="tile"><div class="k">Realized P&L — Pomte arena</div><div class="v ${cls(a.sort)}">${a.perf}</div><div class="sub">${d.closed||0} closed · money actually made on the platform</div></div>
+ <div class="tile"><div class="k">Open positions</div><div class="v">${d.open||0}</div><div class="sub">open uP&L ${(upnl>=0?"+":"-")+"$"+Math.abs(upnl).toFixed(2)}</div></div>
+ <div class="tile"><div class="k">Arena fills</div><div class="v">${d.fills||0}</div><div class="sub">this strategy's fills only</div></div>
+ </div>`;
+ h+=tradesTables(opens,closed);
  const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
- const big=a.on_pomte
-  ?`<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap"><div style="font-size:30px;font-weight:800" class="${cls2(a.sort)}">${a.perf}</div><div class="sub">REAL MONEY ON THE POMTE ARENA · ${a.pomte?a.pomte.closed:0} closed · ${a.pomte?a.pomte.open:0} open · open uP&L ${upnl}</div></div>`
-  :`<div style="font-size:22px;font-weight:800" class="sub">NOT ON POMTE YET — $0 arena money</div><div class="sub" style="margin-top:4px">offline backtest only: ${a.perf}. Ranks below every strategy with real arena fills.</div>`;
- return `<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
- <div class="card" style="padding:14px">${big}
-  <p style="font-size:12.5px;margin:10px 0 0;line-height:1.5">${a.summary||""}</p>
-  <details style="margin-top:12px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How it works & full ledger ▾</summary>
-   <ol style="margin:8px 0 10px;padding-left:20px;font-size:12.5px;line-height:1.5">${how}</ol>
-   ${rows?`<table style="width:100%;font-size:12px"><tbody>${rows}</tbody></table>`:""}
-   <div class="sub" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
-  </details>
- </div></div>`;
+ h+=`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How this strategy works ▾</summary>
+  <div class="card" style="padding:10px 14px;font-size:12px"><p style="margin:2px 0 6px">${a.summary||""}</p><ol style="margin:4px 0;padding-left:20px">${how}</ol><div class="sub" style="border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div></div></details>`;
+ return h+"</div>";
 }
 
 function renderSys(r){
@@ -1137,16 +1116,14 @@ function renderSys(r){
 
 function render(r){
  lastR=r;
- $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
- const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat(((r.knowledge||{}).tabs||[]).map(t=>({key:t.key,label:t.label})));
- if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
+ $("meta").innerHTML=`updated ${r.ts}<br>arena equity ${money((r.arena||{}).equity)} · refreshes every 20s`;
+ const kb=r.knowledge||{};
+ const tabs=kb.tabs||[];
+ if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs.length?tabs[0].key:null;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
- const bk=r.books.find(b=>b.name===activeTab);
- const kb=r.knowledge||{};
- let view;
- if(bk)view=renderBook(bk);
- else{const ti=((kb.tabs||[]).findIndex(t=>t.key===activeTab));view=ti>=0?perfCard(kb.articles[ti]):renderSys(r);}
+ const ti=tabs.findIndex(t=>t.key===activeTab);
+ let view=arenaHeader(r.arena,r.venue)+(ti>=0?strategyView(kb.articles[ti]):renderSys(r));
  $("view").innerHTML=view;
  document.querySelectorAll(".kl").forEach(el=>el.onclick=()=>{activeTab=el.dataset.t;localStorage.setItem("dashTab",activeTab);render(lastR);});
  // wire receipts
