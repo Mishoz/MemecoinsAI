@@ -42,7 +42,8 @@ _FLOW = {}  # mint -> [(ts, sol_raised)] rolling history for the inflow filter
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))    # entry sanity cap 6h
 NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))   # position life cap
 NG_DAILY_LOSS_PCT = float(os.environ.get("NG_DAILY_LOSS_PCT", "0.08"))  # daily loss circuit breaker: pause entries below -8% of start equity (UTC day)
-NG_DEAD_DD_PCT = float(os.environ.get("NG_DEAD_DD_PCT", "0.20"))  # dead-coin filter: skip entries more than this fraction below the mint's high since launch
+NG_DEAD_DD_PCT = float(os.environ.get("NG_DEAD_DD_PCT", "0.20"))
+NG_MIN_RAISED_SOL = float(os.environ.get("NG_MIN_RAISED_SOL", "5.0"))  # dead-coin filter: skip entries more than this fraction below the mint's high since launch
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))          # 2% haircut per sell
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
@@ -209,6 +210,8 @@ def main():
                     _day_ok = float(state.get("day_pnl", 0.0)) > -START_BALANCE * NG_DAILY_LOSS_PCT
                     # dead-coin filter: skip coins already bleeding far below their launch high
                     _h = _FLOW.get(mint) or []
+                    if _h and max(float(x[1] or 0) for x in _h) < NG_MIN_RAISED_SOL:
+                        continue  # peak raise in floor zone: curve mcap is the +30 artifact, not a real mcap
                     if len(_h) >= 3:
                         _rs_pk = max((float(x[1] or 0) for x in _h), default=0.0)
                         if _rs_pk > 0 and mcap < (_rs_pk + 30.0) ** 2 / 32.19 * (1.0 - NG_DEAD_DD_PCT):
