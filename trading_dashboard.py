@@ -773,6 +773,38 @@ def build_report():
         a["_na"] = _norm(a["name"])
         a["trades_open"] = [o for o in arena.get("open", []) if _mine(o)]
         a["trades_closed"] = [x for x in arena.get("recent", []) if _mine(x)]
+    # neargrad v2: its own paper ledger — the only book displayed
+    ng = {"balance": 0.0, "open": [], "closed": [], "realized": 0.0,
+          "n_closed": 0, "wins": 0, "day_pnl": 0.0}
+    try:
+        st = json.load(open(os.path.join(DATA, "neargrad_v2_state.json")))
+        ng["balance"] = st.get("balance", 0.0)
+        ng["open"] = st.get("open", [])
+        ng["day_pnl"] = float(st.get("day_pnl", 0.0) or 0.0)
+    except Exception:
+        pass
+    rows = []
+    try:
+        rows = [json.loads(l) for l in
+                open(os.path.join(DATA, "neargrad_v2_trades.jsonl")) if l.strip()]
+    except Exception:
+        pass
+    ng["n_closed"] = len(rows)
+
+    def _npnl(r):
+        return float(((r.get("receipt") or {}).get("totals") or {})
+                     .get("net_pnl", 0.0) or 0.0)
+
+    ng["realized"] = round(sum(_npnl(r) for r in rows), 2)
+    ng["wins"] = sum(1 for r in rows if _npnl(r) > 0)
+    rows.sort(key=lambda r: r.get("entered_ts") or 0, reverse=True)
+    ng["closed"] = rows[:40]
+    for a in kb["articles"]:
+        if a["name"].startswith("Neargrad v2"):
+            a["ng"] = ng
+    keep = [a for a in kb["articles"] if a["name"].startswith("Neargrad v2")]
+    kb["articles"] = keep
+    kb["tabs"] = [{"key": "s%d" % i, "label": "Neargrad v2"} for i in range(len(keep))]
 
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1019,11 +1051,11 @@ function rcptHtml(x,i){
  return `<div style="padding:10px 16px">
  <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" data-entrymc="${e.mcap_sol!=null?e.mcap_sol:""}" data-exitmc="${f.mcap_sol!=null?f.mcap_sol:""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
- <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":(e.mcap_sol!=null?"entry mcap "+mc(e.mcap_sol,"SOL")+" · "+Math.round((e.progress||0)*100)+"% graduation progress":"—")}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
  <tr><td colspan="6" style="padding-top:6px">${why}</td></tr>
  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}</td></tr>`:"")}
- <tr><td colspan="6" style="padding-top:6px">EXIT FILL — ${exitFill} · close: ${REASON[f.reason]||f.reason||"?"} at ${f.ts_iso||"?"} · held ${held}</td></tr>
- <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?sign(pnl)+"$"+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b></td></tr>
+ <tr><td colspan="6" style="padding-top:6px">EXIT — ${f.fill_price!=null?exitFill+" · ":""}close: ${REASON[f.reason]||f.reason||"?"} at ${f.ts_iso||"?"}${f.mcap_sol!=null?" · mcap "+mc(f.mcap_sol,"SOL"):""} · held ${held}</td></tr>
+ <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?(pnl>=0?"+$":"-$")+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b></td></tr>
  </tbody></table></div>`;
 }
 
@@ -1039,12 +1071,42 @@ function rcptOpen(o,i){
  return `<div style="padding:10px 16px">
  <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
- <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":(e.mcap_sol!=null?"entry mcap "+mc(e.mcap_sol,"SOL")+" · "+Math.round((e.progress||0)*100)+"% graduation progress":"—")}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
  <tr><td colspan="6" style="padding-top:6px">${why}</td></tr>
  ${fillLine}${posLine}${rules}${mktLine}
  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS SO FAR</td></tr>`+sells:""}
  <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
  </tbody></table></div>`;
+}
+
+function neargradView(a){
+ const ng=a.ng||{};
+ const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
+ const winpct=ng.n_closed?Math.round((ng.wins||0)/ng.n_closed*100):0;
+ let h=`<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
+ <div class="strip">
+ <div class="tile"><div class="k">Book balance</div><div class="v">${money(ng.balance||0)}</div><div class="sub">cash left to deploy · today ${(ng.day_pnl||0)>=0?"+$":"-$"}${Math.abs(ng.day_pnl||0).toFixed(2)}</div></div>
+ <div class="tile"><div class="k">Realized P&L</div><div class="v ${cls(ng.realized||0)}">${(ng.realized||0)>=0?"+$":"-$"}${Math.abs(ng.realized||0).toFixed(2)}</div><div class="sub">money actually made · ${ng.n_closed} closed trades</div></div>
+ <div class="tile"><div class="k">Win rate</div><div class="v">${winpct}%</div><div class="sub">${ng.wins||0} wins / ${ng.n_closed} trades</div></div>
+ <div class="tile"><div class="k">Open positions</div><div class="v">${(ng.open||[]).length}</div><div class="sub">currently held</div></div>
+ </div>`;
+ let ch="",ci=0;
+ for(const x of (ng.closed||[])){const i=ci++;x.strategy=x.strategy||a.name;const tt=(x.receipt&&x.receipt.totals)||{};const pnl=tt.net_pnl!=null?tt.net_pnl:null;
+  ch+=`<tr><td>${dexLink(x.symbol,x.mint)}</td><td style="color:var(--dim);font-size:10.5px">${(x.entered_iso||"").replace("T"," ").slice(0,16)}</td><td>${mc(x.entry_mcap,"SOL")}</td><td>${x.entry_prog!=null?Math.round(x.entry_prog*100)+"%":"—"}</td><td>$${f2(x.stake)}</td><td>$${tt.net_received!=null?f2(tt.net_received):"—"}</td><td class="${cls(pnl)}"><b>${pnl!=null?(pnl>=0?"+$":"-$")+f2(Math.abs(pnl)):"—"}</b></td><td style="color:var(--dim)">${x.exit_reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  ch+=`<tr id="rc-${i}" data-key="ng|${(x.mint||"")}|${(x.entered_iso||"")}" style="display:none"><td colspan="9" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
+ h+=`<div class="sec"><h2>Closed trades — its own paper ledger (last ${(ng.closed||[]).length} of ${ng.n_closed})</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Token</th><th>Entered</th><th>Entry mcap</th><th>Progress</th><th>Stake</th><th>Exit received</th><th>P&L</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ const opens=ng.open||[];
+ if(opens.length){
+  let oh="",oi=0;
+  for(const o of opens){const i=oi++;
+   oh+=`<tr><td>${dexLink(o.symbol,o.mint)}</td><td>${mc(o.entry_mcap,"SOL")}</td><td>${o.entry_prog!=null?Math.round(o.entry_prog*100)+"%":"—"}</td><td>$${f2(o.stake)}</td><td>$${f2(o.sold_usd||0)}</td><td>${mc(o.peak_mcap,"SOL")}</td><td style="color:var(--dim)">${(o.entered_iso||"").replace("T"," ").slice(0,16)}</td><td><span style="color:var(--warn)">OPEN — receipt finalizes on exit</span></td></tr>`;}
+  h+=`<div class="sec"><h2>Open positions (${opens.length})</h2><div class="card" style="padding:8px 12px"><table><thead><tr><th>Token</th><th>Entry mcap</th><th>Progress</th><th>Stake</th><th>Sold</th><th>Peak</th><th>Entered</th><th></th></tr></thead><tbody>${oh}</tbody></table></div></div>`;
+ }
+ const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
+ h+=`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How this strategy works ▾</summary>
+  <div class="card" style="padding:10px 14px;font-size:12px"><p style="margin:2px 0 6px">${a.summary||""}</p><ol style="margin:4px 0;padding-left:20px">${how}</ol><div class="sub" style="border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")} · ledger: data/neargrad_v2_trades.jsonl</div></div></details>`;
+ return h+"</div>";
 }
 
 function arenaHeader(ar,venue){
@@ -1079,6 +1141,7 @@ function tradesTables(opens,closed){
 }
 
 function strategyView(a){
+ if(a&&a.ng)return neargradView(a);
  const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
  const opens=a.trades_open||[],closed=a.trades_closed||[];
  let h=`<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>`;
@@ -1116,14 +1179,16 @@ function renderSys(r){
 
 function render(r){
  lastR=r;
- $("meta").innerHTML=`updated ${r.ts}<br>arena equity ${money((r.arena||{}).equity)} · refreshes every 20s`;
  const kb=r.knowledge||{};
+ const arts=kb.articles||[];
+ const ng0=arts.length&&arts[0].ng?arts[0].ng:null;
+ $("meta").innerHTML=`updated ${r.ts}${ng0?` · neargrad v2 book $${(ng0.balance||0).toFixed(2)} · realized ${(ng0.realized||0)>=0?"+$":"-$"}${Math.abs(ng0.realized||0).toFixed(2)}`:""} · refreshes every 20s`;
  const tabs=kb.tabs||[];
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs.length?tabs[0].key:null;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
  const ti=tabs.findIndex(t=>t.key===activeTab);
- let view=arenaHeader(r.arena,r.venue)+(ti>=0?strategyView(kb.articles[ti]):renderSys(r));
+ let view=ti>=0?strategyView(kb.articles[ti]):renderSys(r);
  $("view").innerHTML=view;
  document.querySelectorAll(".kl").forEach(el=>el.onclick=()=>{activeTab=el.dataset.t;localStorage.setItem("dashTab",activeTab);render(lastR);});
  // wire receipts
@@ -1153,7 +1218,7 @@ function render(r){
    const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart(i);}
  });
- $("foot").textContent="MemecoinsAI custom dashboard · Pomte arena paper book · fake money only · equity = cash + positions at mark";
+ $("foot").textContent="MemecoinsAI custom dashboard · neargrad v2 paper book · fake money only · every number comes from the trade ledger";
 }
 async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
 tick();setInterval(tick,20000);
