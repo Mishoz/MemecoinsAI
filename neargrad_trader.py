@@ -24,6 +24,30 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+import urllib.request
+
+def live_mcap_sol(mint):
+    """Current DEX marketcap in SOL via DexScreener; None if unavailable.
+
+    Used at close so the exit leg is priced at the REAL market price, not the
+    launch-curve model (which freezes high after a pump-and-crash because
+    sol_raised is cumulative and cannot represent the decline).
+    """
+    try:
+        req = urllib.request.Request(
+            "https://api.dexscreener.com/tokens/v1/solana/" + mint,
+            headers={"User-Agent": "neargrad-live/1.0"})
+        d = json.loads(urllib.request.urlopen(req, timeout=8).read())
+        pairs = d if isinstance(d, list) else (d.get("pairs") or [])
+        pairs = [q for q in pairs
+                 if q.get("chainId") == "solana" and (q.get("marketCap") or 0) > 0]
+        if not pairs:
+            return None
+        best = max(pairs, key=lambda q: (q.get("liquidity") or {}).get("usd") or 0)
+        return best["marketCap"] / 56.49
+    except Exception:
+        return None
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -240,7 +264,7 @@ def main():
                         # post-migration the curve reads empty: 30^2/32.19 = 27.96 floor.
                         # True graduation value = curve price at completion; use observed peak.
                         mcap = max(mcap, p.get("peak_mcap", 0) or 0)
-                    close_position(state, p, mcap, reason)
+                    close_position(state, p, mcap, live_mcap_sol(p["mint"]) or mcap, reason)
                     open_by_mint.pop(mint, None)
                     still_open.pop(mint, None)
             # max-age close for positions whose mint stopped streaming: the
@@ -253,7 +277,7 @@ def main():
                 if age_min >= NG_MAX_AGE_MIN:
                     mcap = p.get("last_mcap") or p.get("entry_mcap") or 0
                     if mcap > 0:
-                        close_position(state, p, mcap, "max_age")
+                        close_position(state, p, mcap, live_mcap_sol(p["mint"]) or mcap, "max_age")
                         open_by_mint.pop(mint, None)
                         still_open.pop(mint, None)
             state["open"] = list(still_open.values())
