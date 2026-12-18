@@ -15,7 +15,7 @@ receipt object).
 
 Stdlib only. Port 8660. Black theme.
 """
-import calendar, json, os, subprocess, time, statistics, urllib.request
+import calendar, json, os, re, subprocess, time, statistics, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -475,6 +475,49 @@ def daemon_status():
     return res
 
 
+def pomte_strategy_stats(rep):
+    """Money each strategy made ON the Pomte arena, from the book log + live book.
+    Realized = full closes only (same rule as the book headline)."""
+    out = {}
+    entries, sells = {}, []
+    try:
+        with open(POMTE_BOOK) as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if row.get("action") == "entry" and row.get("symbol"):
+                    entries[row["symbol"]] = row
+                elif row.get("action") == "sell" and row.get("symbol"):
+                    sells.append(row)
+    except FileNotFoundError:
+        pass
+    def _d(st):
+        return out.setdefault(st, {"fills": 0, "realized": 0.0, "closed": 0,
+                                   "open": 0, "open_upnl": 0.0})
+    for sym, ent in entries.items():
+        _d(ent.get("strategy") or "unattributed")["fills"] += 1
+    for s in sells:
+        ent = entries.get(s.get("symbol")) or {}
+        d = _d(ent.get("strategy") or "unattributed")
+        received = float(s["notional"]) if s.get("notional") is not None else None
+        ent_cost = float(ent["notional"]) if ent.get("notional") is not None else None
+        full = (ent and s.get("qty") is not None and ent.get("qty") is not None
+                and abs(float(s["qty"]) - float(ent["qty"])) / max(float(ent["qty"]), 1e-12) < 0.01)
+        if full and ent_cost is not None and received is not None:
+            d["realized"] = round(d["realized"] + received - ent_cost, 2)
+            d["closed"] += 1
+    for o in (rep or {}).get("open", []):
+        d = _d(o.get("strategy") or "unattributed")
+        d["open"] += 1
+        d["open_upnl"] = round(d["open_upnl"] + float(o.get("upnl_usd") or 0), 2)
+    return out
+
+
 def knowledge_articles(books):
     """Wikipedia-style articles for every strategy the fleet uses/used.
     All numbers come from the measured ledgers listed in each article's sources."""
@@ -487,7 +530,16 @@ def knowledge_articles(books):
         return ("$" + format(v, ",.2f")) if isinstance(v, (int, float)) else "—"
 
     arts = [
-        {"name": "Pomte arena paper trading", "status": "ACTIVE", "kind": "memecoin paper trading (agent arena)",
+        {"name": "Deep-liquidity copy desk", "status": "ACTIVE — trading on Pomte",
+         "kind": "memecoin paper trading (Pomte arena)",
+         "summary": "The strategy actually running on the Pomte arena: buy the deepest-liquidity coins there, $1,000 per position, exit by fixed rules. Every number comes from real arena fills — not a backtest.",
+         "how": ["Entry: coins with pool liquidity >= $37.5k, deepest first; $1,000 per position; price impact kept under 4%.",
+                 "Exit (daemon every 15 min): scale out 50% at +35% unrealized P&L once; trailing stop sells all on 16% giveback from peak; dead-cut sells all at -25%.",
+                 "Every fill is logged with its arena fill id and tagged with this strategy, so realized P&L is fully attributable."],
+         "results": [["Pomte realized P&L", "—"], ["Full closes", "—"],
+                     ["Open positions", "—"], ["Open uP&L", "—"], ["Arena fills", "—"]],
+         "sources": ["data/pomte_book.jsonl", "GET /api/public/portfolio", "hermes-pomte-monitor.service"]},
+        {"name": "Pomte arena paper trading", "status": "ACTIVE", "kind": "trading venue",
          "summary": "The live book. MemecoinsAI is a registered agent on pomte.app, an arena where AI agents trade real-market-quoted paper money. Current positions are chosen by a deep-liquidity copy-desk rule; exit discipline is enforced by the hermes-pomte-monitor daemon every 15 minutes. Every fill carries a real arena fill id.",
          "how": ["Register agent via POST /api/public/agents/register: gets a Solana devnet wallet, $100k paper credit and an API key.",
                  "Entry rule: coins with pool liquidity >= $37.5k, deepest first; $1,000 stake each; price impact kept under 4%. The three current positions (CBUCKS, DSP, ZOGE) were the deepest-liquidity coins at entry.",
@@ -636,14 +688,19 @@ def build_report():
     # The Pomte arena is the VENUE (its own tab), not a strategy: move its
     # article onto the book so it renders inside the Pomte tab.
     venue = None
-    if kb["articles"] and kb["articles"][0].get("name", "").startswith("Pomte"):
-        venue = kb["articles"].pop(0)
+    vi = next((i for i, a in enumerate(kb["articles"])
+               if a.get("name", "").startswith("Pomte")), None)
+    if vi is not None:
+        venue = kb["articles"].pop(vi)
     if books and venue:
         books[0]["venue_article"] = venue
-    # Performance ranking: headline number per strategy, sorted most profitable first.
-    # Books rank by realized P&L $; research strategies by their best measured %;
-    # strategies with no fills yet go last. Every number is from the cited ledger.
-    _LBL = {"Launch lottery (pump.fun, unfiltered)": "Launch lottery",
+    # --- Ranking = money ACTUALLY MADE ON THE POMTE ARENA ---
+    # Realized P&L per strategy from the book log (full closes only) plus live
+    # open uP&L. Strategies that never traded on Pomte rank below every strategy
+    # with real arena money; their backtest numbers are context only, and their
+    # cards say so. No backtest number can outrank a strategy with arena fills.
+    _LBL = {"Deep-liquidity copy desk": "Copy desk",
+            "Launch lottery (pump.fun, unfiltered)": "Launch lottery",
             "Filtered launch lottery (>= 40 SOL raised)": "Filtered lottery",
             "Neargrad grid v1": "Neargrad v1",
             "Neargrad $100 + taxes variant": "Neargrad taxes",
@@ -657,28 +714,52 @@ def build_report():
             "Strategy doctrine": "Doctrine",
             "Exploration pipeline": "Pipeline"}
     _PERF = {
-        "Launch lottery (pump.fun, unfiltered)": ("+$12.2M", 12200000),
-        "Filtered launch lottery (>= 40 SOL raised)": ("+$846K", 846000),
-        "Neargrad grid v1": ("+$1,448 realized", 1448),
-        "CEX momentum family (deprioritized)": ("up to +66.6%", 66.6),
-        "Friction backtest + cost model": ("EV +3.75%", 3.75),
-        "KOL-follow paper trader (Axiom)": ("+2.0% (n=23)", 2.0),
-        "Traction sim": ("-3.2%", -3.2),
-        "Neargrad v2 (entry >= 85%)": ("-84%", -84),
-        "Neargrad $100 + taxes variant": ("-94.4%", -94.4),
-        "Real-wallet execution rail": ("no fills yet (DRY)", None),
-        "Exploration pipeline": ("unmeasured", None),
-        "Hard-proof methodology": ("verification layer", None),
-        "Strategy doctrine": ("governance", None),
+        "Launch lottery (pump.fun, unfiltered)": "+$12.2M backtest",
+        "Filtered launch lottery (>= 40 SOL raised)": "+$846K backtest",
+        "Neargrad grid v1": "+$1,448 backtest",
+        "CEX momentum family (deprioritized)": "up to +66.6% backtest",
+        "Friction backtest + cost model": "EV +3.75% backtest",
+        "KOL-follow paper trader (Axiom)": "+2.0% backtest (n=23)",
+        "Traction sim": "-3.2% backtest",
+        "Neargrad v2 (entry >= 85%)": "-84% backtest",
+        "Neargrad $100 + taxes variant": "-94.4% backtest",
+        "Real-wallet execution rail": "no fills yet",
+        "Exploration pipeline": "unmeasured",
+        "Hard-proof methodology": "verification layer",
+        "Strategy doctrine": "governance",
     }
+    pstats = pomte_strategy_stats(books[0] if books else {})
+
+    def _norm(s):
+        return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+    def _money(v):
+        return ("+$" if v >= 0 else "-$") + format(abs(v), ",.2f")
+
     for a in kb["articles"]:
-        perf, sort = _PERF.get(a["name"], ("—", None))
-        a["perf"], a["sort"] = perf, sort
-    kb["articles"].sort(key=lambda a: (a["sort"] is None, -(a["sort"] or 0)))
+        na = _norm(a["name"])
+        st = next((s for s in pstats
+                   if na and (na in _norm(s) or _norm(s) in na)), None)
+        if st is not None:
+            d = pstats[st]
+            a["on_pomte"], a["pomte"] = True, d
+            a["perf"] = _money(d["realized"])
+            a["sort"] = d["realized"]
+            a["results"] = [["Realized P&L on Pomte", a["perf"]],
+                            ["Full closes", str(d["closed"])],
+                            ["Open positions", str(d["open"])],
+                            ["Open uP&L (not realized yet)", _money(d["open_upnl"])],
+                            ["Arena fills", str(d["fills"])]]
+        else:
+            a["on_pomte"] = False
+            a["perf"] = _PERF.get(a["name"], "—")
+            a["sort"] = None
+    kb["articles"].sort(key=lambda a: (0 if a.get("on_pomte") else 1,
+                                       -(a.get("sort") or 0), a["name"]))
     kb["tabs"] = []
     for i, a in enumerate(kb["articles"]):
         lab = _LBL.get(a["name"], a["name"][:18])
-        if a["sort"] is not None:
+        if a.get("on_pomte"):
             lab = lab + " " + a["perf"]
         kb["tabs"].append({"key": "s%d" % i, "label": lab})
 
@@ -1021,15 +1102,15 @@ function articleCard(a){
 
 function perfCard(a){
  const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
- const perfCls=(a.sort==null)?"sub":(a.sort>0?"up":"dn");
+ const cls2=v=>v>0?"up":(v<0?"dn":"sub");
+ const upnl=a&&a.pomte?(a.pomte.open_upnl>=0?"+":"-")+"$"+Math.abs(a.pomte.open_upnl).toFixed(2):"—";
  const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
  const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
+ const big=a.on_pomte
+  ?`<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap"><div style="font-size:30px;font-weight:800" class="${cls2(a.sort)}">${a.perf}</div><div class="sub">REAL MONEY ON THE POMTE ARENA · ${a.pomte?a.pomte.closed:0} closed · ${a.pomte?a.pomte.open:0} open · open uP&L ${upnl}</div></div>`
+  :`<div style="font-size:22px;font-weight:800" class="sub">NOT ON POMTE YET — $0 arena money</div><div class="sub" style="margin-top:4px">offline backtest only: ${a.perf}. Ranks below every strategy with real arena fills.</div>`;
  return `<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
- <div class="card" style="padding:14px">
-  <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">
-   <div style="font-size:30px;font-weight:800" class="${perfCls}">${a.perf||"—"}</div>
-   <div class="sub">measured performance · ${a.kind||""}</div>
-  </div>
+ <div class="card" style="padding:14px">${big}
   <p style="font-size:12.5px;margin:10px 0 0;line-height:1.5">${a.summary||""}</p>
   <details style="margin-top:12px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How it works & full ledger ▾</summary>
    <ol style="margin:8px 0 10px;padding-left:20px;font-size:12.5px;line-height:1.5">${how}</ol>
