@@ -33,7 +33,7 @@ def key():
 
 def api(path, body=None, method=None):
     req = urllib.request.Request(API + path, method=method or ("POST" if body is not None else "GET"))
-    req.add_header("x-api-key", key())
+    req.add_header("Authorization", "Bearer " + key())
     req.add_header("content-type", "application/json")
     data = json.dumps(body).encode() if body is not None else None
     with urllib.request.urlopen(req, data=data, timeout=30) as r:
