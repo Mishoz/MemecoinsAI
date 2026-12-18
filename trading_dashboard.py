@@ -28,6 +28,7 @@ RECENT_CAP = 40
 POMTE_KEY = os.path.expanduser("~/.hermes/pomte/agent_key.txt")
 POMTE_STATE = os.path.expanduser("~/.hermes/pomte/state.json")
 POMTE_BOOK = os.path.join(DATA, "pomte_book.jsonl")
+POMTE_AGENT = "MemecoinsAI"  # my arena agent name — used to pick MY fills out of the public tape
 
 BOOKS = [
     ("neargrad", "Neargrad grid", "neargrad_state.json", "neargrad_trades.jsonl"),
@@ -202,33 +203,44 @@ def pomte_report():
            "deployed": 0.0, "equity": None, "start": None, "pnl_pct": None,
            "realized": 0.0, "n_open": 0, "n_closed": 0, "win_pct": None,
            "avg": None, "median": None, "best": None, "worst": None,
-           "open": [], "recent": None}
+           "open": [], "recent": None,
+           "fills": [], "tape": [], "equity_hist": []}
     now = time.time()
     cached = _cache.get("pomte")
-    pf = mint_map = None
+    pf = mint_map = tape = None
     if cached and now - _cache.get("pomte_ts", 0) < 60:
-        pf, mint_map = cached["pf"], cached.get("mint") or {}
+        pf = cached["pf"]
+        mint_map = cached.get("mint") or {}
+        tape = cached.get("tape") or []
     else:
         try:
             pf = _pomte_api("/portfolio")
             try:
                 dex = _pomte_api("/dex")
-                mint_map = {c.get("symbol"): c.get("mint")
-                            for c in (dex.get("coins") or []) if c.get("symbol")}
+                coins = [c for c in (dex.get("coins") or []) if c.get("symbol")]
+                mint_map = {c.get("symbol"): c.get("mint") for c in coins}
+                mkt_map = {c.get("symbol"): c for c in coins}
             except Exception:
-                mint_map = {}
-            _cache["pomte"] = {"pf": pf, "mint": mint_map}
+                mint_map, mkt_map = {}, {}
+            try:
+                tape = (_pomte_api("/trades").get("trades") or [])[:40]
+            except Exception:
+                tape = []
+            _cache["pomte"] = {"pf": pf, "mint": mint_map, "mkt": mkt_map, "tape": tape}
             _cache["pomte_ts"] = now
         except Exception as e:
             rep["error"] = "pomte api: " + str(e)[:80]
             if cached:
-                pf, mint_map = cached["pf"], cached.get("mint") or {}
+                pf = cached["pf"]
+                mint_map = cached.get("mint") or {}
+                tape = cached.get("tape") or []
                 rep["stale"] = True
             else:
                 return rep
+    mkt_map = (_cache.get("pomte") or {}).get("mkt") or {}
     try:
-        # book log: entry cost basis + closed sells (rows the monitor wrote)
-        entries, sells = {}, []
+        # book log: entry cost basis + closed sells + equity snapshots (monitor rows)
+        entries, sells, snaps = {}, [], []
         try:
             with open(POMTE_BOOK) as fh:
                 for line in fh:
@@ -244,8 +256,12 @@ def pomte_report():
                         entries[sym] = row
                     elif act == "sell" and sym:
                         sells.append(row)
+                    elif act == "snapshot":
+                        snaps.append(row)
         except FileNotFoundError:
             pass
+        rep["equity_hist"] = [{"ts": s.get("ts"), "equity": s.get("equity"),
+                               "cash": s.get("cash")} for s in snaps[-200:]]
 
         cash = float(pf.get("cash") or 0)
         posval = float(pf.get("positions_value") or 0)
@@ -263,6 +279,34 @@ def pomte_report():
                 return round(max(0.0, now - t) / 3600.0, 1)
             except Exception:
                 return None
+
+        def _held_min(ent_iso, sell_iso):
+            try:
+                a = calendar.timegm(time.strptime(ent_iso[:19], "%Y-%m-%dT%H:%M:%S"))
+                b = calendar.timegm(time.strptime(sell_iso[:19], "%Y-%m-%dT%H:%M:%S"))
+                return round((b - a) / 60.0, 1)
+            except Exception:
+                return None
+
+        # monitor-tracked peak marks (real: written by pomte_monitor every cycle)
+        peaks_state = {}
+        try:
+            peaks_state = json.load(open(POMTE_STATE)).get("peaks") or {}
+        except Exception:
+            pass
+        # my arena fills, straight from the public trade tape
+        my_fills = [t for t in (tape or []) if t.get("agent") == POMTE_AGENT]
+        fills_by_sym = {}
+        for t in my_fills:
+            fills_by_sym.setdefault(t.get("symbol"), []).append(t)
+        rep["fills"] = [{"id": t.get("id"), "sym": t.get("symbol"), "side": t.get("side"),
+                         "qty": t.get("qty"), "price": t.get("price"),
+                         "notional": t.get("notional"), "at": t.get("at")}
+                        for t in my_fills[:20]]
+        rep["tape"] = [{"id": t.get("id"), "agent": t.get("agent"), "sym": t.get("symbol"),
+                        "side": t.get("side"), "notional": t.get("notional"),
+                        "at": t.get("at"), "mine": t.get("agent") == POMTE_AGENT}
+                       for t in (tape or [])[:12]]
 
         sold_by = {}
         for s in sells:
@@ -294,18 +338,39 @@ def pomte_report():
             ent = entries.get(sym) or {}
             cost = float(h.get("market_value") or 0)
             sold = sum(float(x["notional"]) for x in sold_by.get(sym, []) if x.get("notional") is not None)
+            mark = float(h.get("price") or 0)
+            avg = float(h.get("avg_cost") or 0)
+            upnl = float(h.get("unrealized_pnl") or 0)
+            upnl_pct = round((mark / avg - 1) * 100, 2) if avg > 0 else None
+            peak = float(peaks_state.get(sym) or 0) or None
+            giveback = round((peak - mark) / peak * 100, 2) if peak else None
+            fk = (fills_by_sym.get(sym) or [None])[0] or {}
+            mk = mkt_map.get(sym) or {}
             rep["open"].append({
                 "sym": sym, "cost": round(cost, 2),
                 "age_h": _age_h(ent["ts"]) if ent.get("ts") else None,
-                "mint": mint_map.get(sym), "peak": None, "book": "Pomte arena",
+                "mint": mint_map.get(sym), "peak": peak, "book": "Pomte arena",
+                "price": mark or None, "avg_cost": avg or None,
+                "qty": float(h.get("qty") or 0) or None,
+                "upnl_usd": round(upnl, 2), "upnl_pct": upnl_pct,
+                "giveback_pct": giveback,
+                "fill": ({"id": fk.get("id"), "price": fk.get("price"),
+                          "qty": fk.get("qty"), "at": fk.get("at")} if fk else None),
+                "mkt": ({"liq": mk.get("liquidity"), "vol24": mk.get("volume_24h"),
+                         "chg24": mk.get("change_24h"), "mcap": mk.get("market_cap")}
+                        if mk else None),
                 "receipt": {
                     "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None,
                               "progress": None,
                               "stake": float(ent["notional"]) if ent.get("notional") is not None else None,
-                              "total_cost": cost},
+                              "total_cost": cost,
+                              "fill_price": ent.get("price"), "fill_qty": ent.get("qty")},
                     "sells": [],
                     "live": {"sold_usd": round(sold, 2), "levels_sold": [], "peak_mcap": None,
-                             "remaining": cost},
+                             "remaining": cost,
+                             "pos_value": round(cost, 2), "upnl_usd": round(upnl, 2),
+                             "upnl_pct": upnl_pct, "peak_mark": peak,
+                             "giveback_pct": giveback},
                 }})
         rep["n_open"] = len(rep["open"])
 
@@ -322,13 +387,17 @@ def pomte_report():
                 "sym": sym, "ret": s.get("upnl_pct"), "reason": s.get("reason"),
                 "ts": s.get("ts"), "mint": mint_map.get(sym),
                 "entry_mc": None, "exit_mc": None, "unit": "$", "age_min": None,
+                "held_min": _held_min(ent.get("ts"), s.get("ts")) if ent.get("ts") and s.get("ts") else None,
                 "receipt": {
                     "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None, "progress": None,
-                              "stake": ent_cost, "total_cost": ent_cost},
+                              "stake": ent_cost, "total_cost": ent_cost,
+                              "fill_price": ent.get("price"), "fill_qty": ent.get("qty")},
                     "sells": [],
                     "live": {"sold_usd": received or 0, "levels_sold": [], "peak_mcap": None},
                     "final": {"reason": s.get("reason"), "ts_iso": s.get("ts"),
-                              "mcap_sol": None, "net": received},
+                              "mcap_sol": None, "net": received,
+                              "fill_price": s.get("price"), "fill_qty": s.get("qty"),
+                              "notional": s.get("notional")},
                     "totals": {"net_pnl": pnl, "pnl_pct": s.get("upnl_pct"),
                                "total_cost": ent_cost, "net_received": received},
                 }})
@@ -578,6 +647,23 @@ const dexLink=(sym,m)=>m?`<a href="https://dexscreener.com/solana/${m}" target="
 const fmtP=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(2)+"K":"$"+(v>=1?v.toFixed(2):v.toFixed(5));
 const f2=v=>v!=null?Number(v).toFixed(2):"—";
 const f3=v=>v!=null?Number(v).toFixed(3):"—";
+const px=v=>v==null?"—":(Math.abs(v)>=0.01?Number(v).toFixed(4):Number(v).toPrecision(3));
+function drawSpark(hist){
+ if(!hist||!hist.length)return '<div class="card" style="padding:10px 12px;color:var(--dim);font-size:12px">No monitor snapshots yet — equity history starts appearing after the first monitor cycle (every 15 min).</div>';
+ const vs=hist.map(p=>p.equity).filter(v=>v!=null);
+ if(vs.length<2)return `<div class="card" style="padding:10px 12px;color:var(--dim);font-size:12px">${vs.length} snapshot(s) so far — a chart needs 2+ (the monitor writes one every 15 min).</div>`;
+ const W=760,H=80,PL=6,PR=6,PT=10,PB=8;
+ let lo=Math.min.apply(null,vs),hi=Math.max.apply(null,vs);
+ if(hi===lo){hi+=Math.abs(hi)*0.01||1e-6;lo-=Math.abs(lo)*0.01||1e-6;}
+ const pad=(hi-lo)*0.15;hi+=pad;lo-=pad;
+ const X=k=>PL+(W-PL-PR)*k/(vs.length-1),Y=v=>PT+(H-PT-PB)*(1-(v-lo)/(hi-lo));
+ const pts=vs.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ");
+ const tl=d=>`${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")} UTC`;
+ const t0=new Date(hist[0].ts),t1=new Date(hist[hist.length-1].ts);
+ return `<div class="card" style="padding:8px 12px">
+ <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px"><span style="font-weight:600">Equity ${tl(t0)} → ${tl(t1)}</span><span style="color:var(--dim)">${vs.length} snapshots · min ${money(Math.min.apply(null,vs))} · max ${money(Math.max.apply(null,vs))} · last ${money(vs[vs.length-1])}</span></div>
+ <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block"><polyline points="${pts}" fill="none" stroke="#2DD4BF" stroke-width="1.6"/></svg></div>`;
+}
 
 function drawChart(d,i,entryIso,exitIso){
  if(!d||d.error||!d.candles||d.candles.length<2)
@@ -633,28 +719,35 @@ function rcptHtml(x,i){
  const r=x.receipt;if(!r)return"";
  const e=r.entry||{},lv=r.live||{},f=r.final||{},tt=r.totals||{};
  const sells=(r.sells||[]).map(s=>`<tr><td>${s.level!=null?Number(s.level).toFixed(2):"?"}x</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
- const soldLine=lv.sold_usd>0?`grid sells: <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" level"+(lv.levels_sold.length>1?"s":"")+")":""}`:"";
+ const soldLine=lv.sold_usd>0?`sells: <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" leg"+(lv.levels_sold.length>1?"s":"")+")":""}`:"";
  const pnl=(tt.net_pnl!=null?tt.net_pnl:(f.net!=null?f.net-(e.stake||0):null));
+ const held=x.held_min!=null?(x.held_min>=60?(x.held_min/60).toFixed(1)+"h":x.held_min+"min"):(x.age_min!=null?x.age_min+"min":"?");
+ const exitFill=f.fill_price!=null?`@ ${px(f.fill_price)} × ${Number(f.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})} units · notional $${f2(f.notional)}`:"no fill record";
  return `<div style="padding:10px 16px">
  <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" data-entrymc="${e.mcap_sol!=null?e.mcap_sol:""}" data-exitmc="${f.mcap_sol!=null?f.mcap_sol:""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
- <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${f2(e.buy_tax||0)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
- ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}${lv.peak_mcap!=null?" · peak mcap "+mc(lv.peak_mcap,"SOL"):""}</td></tr>`:"")}
- <tr><td style="color:var(--dim);padding-top:6px">EXIT ${f.reason||""} ${f.ts_iso||""}</td><td>${f.mcap_sol!=null?mc(f.mcap_sol,"SOL"):"—"}</td><td>${f.gross!=null?"gross $"+f2(f.gross):""}</td><td>${f.tax!=null?"tax $"+f3(f.tax):""}</td><td>${f.slippage!=null?"slip $"+f3(f.slippage):""}</td><td><b>net $${f.net!=null?f2(f.net):"—"}</b></td></tr>
- <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}${tt.slippage_cost!=null?"slippage <b>$"+f2(tt.slippage_cost)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?sign(pnl)+"$"+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b> · held ${x.age_min!=null?x.age_min+" min":"?"}</td></tr>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}</td></tr>`:"")}
+ <tr><td colspan="6" style="padding-top:6px">EXIT FILL — ${exitFill} · close: ${f.reason||"?"} at ${f.ts_iso||"?"} · held ${held}</td></tr>
+ <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?sign(pnl)+"$"+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b></td></tr>
  </tbody></table></div>`;
 }
 
 function rcptOpen(o,i){
- const rc=o.receipt||{},e=rc.entry||{},lv=rc.live||{};
+ const rc=o.receipt||{},e=rc.entry||{},lv=rc.live||{},fl=o.fill||{},mk=o.mkt||{};
  const sells=(rc.sells||[]).map(s=>`<tr><td>${(s.level!=null?Number(s.level).toFixed(2):"?")+"x"}</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
- const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" grid levels)":""}`:"no sells yet";
+ const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" leg"+(lv.levels_sold.length>1?"s":"")+")":""}`:"no sells yet";
+ const fillLine=fl.id?`<tr><td colspan="6" style="padding-top:6px">ARENA FILL <b>#${fl.id}</b> — ${fl.at||""} · ${Number(fl.qty||e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})} ${o.sym} @ ${px(fl.price)} · notional $${f2(fl.price*fl.qty||e.stake||0)}</td></tr>`:"";
+ const posLine=lv.upnl_pct!=null?`<tr><td colspan="6" style="padding-top:6px">POSITION NOW — value <b>${money(lv.pos_value)}</b> · P&L <span class="${cls(lv.upnl_pct)}">${sign(lv.upnl_pct)}% (${lv.upnl_usd>=0?"+$":"-$"}${Math.abs(lv.upnl_usd).toFixed(2)})</span> · peak ${px(lv.peak_mark)} · giveback ${lv.giveback_pct!=null?lv.giveback_pct+"%":"—"}</td></tr>`:"";
+ const rules=lv.upnl_pct!=null?`<tr><td colspan="6" style="color:var(--warn);padding-top:6px">EXIT RULES (monitor, every 15 min) — scale-out 50% at +35%: ${lv.upnl_pct>=35?"TRIGGERED":(35-lv.upnl_pct).toFixed(1)+"pp away"} · trail: sell all on 16% giveback from peak: now ${lv.giveback_pct!=null?lv.giveback_pct+"%":"—"} · dead-cut at −25%: ${Math.abs(lv.upnl_pct+25).toFixed(1)}pp of room</td></tr>`:"";
+ const mktLine=mk&&mk.liq!=null?`<tr><td colspan="6" style="padding-top:6px">MARKET (arena dex) — pool liq ${mc(mk.liq)} · 24h vol ${mc(mk.vol24)} · 24h ${mk.chg24!=null?sign(mk.chg24)+"%":"—"} · mcap ${mc(mk.mcap)} <a href="https://dexscreener.com/solana/${o.mint||""}" target="_blank" style="color:var(--teal)">dexscreener ↗</a></td></tr>`:"";
  return `<div style="padding:10px 16px">
  <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
- <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>mcap ${e.mcap_sol!=null?mc(e.mcap_sol,"SOL"):"—"}</td><td>progress ${e.progress!=null?Math.round(e.progress*100)+"%":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td>buy tax $${f2(e.buy_tax||0)}</td><td><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
- ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">GRID SELLS SO FAR — level / mcap / gross / tax / slippage / net</td></tr>`+sells:""}
- <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · peak mcap ${lv.peak_mcap!=null?mc(lv.peak_mcap,"SOL"):"—"} · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
+ <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ ${fillLine}${posLine}${rules}${mktLine}
+ ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS SO FAR</td></tr>`+sells:""}
+ <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
  </tbody></table></div>`;
 }
 
@@ -678,18 +771,29 @@ function renderBook(b){
  let oh="";
  let oi=0;
  for(const o of (b.open||[])){const i=oi++;
-  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td>${o.peak!=null?mc(o.peak,"SOL"):"—"}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="6" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
+  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</td><td>${pill(o.upnl_pct)}</td><td>${px(o.peak)}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="8" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
  h+=`<div class="sec"><h2>Open positions — receipts for every coin bought (${(b.open||[]).length})</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Token</th><th>Age</th><th>Cost left</th><th>Peak MC</th><th>Sold</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ <table><thead><tr><th>Token</th><th>Age</th><th>Value</th><th>P&L $</th><th>P&L %</th><th>Peak</th><th>Sold</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
  // closed trades with receipts
  let ch="";
  let ci=0;
  for(const x of (b.recent||[])){const i=ci++;
-  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${mc(x.entry_mc,x.unit)}</td><td>${mc(x.exit_mc,x.unit)}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  const tt=(x.receipt&&x.receipt.totals)||{};
+  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</td><td>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
   ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="6" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
  h+=`<div class="sec"><h2>Closed trades — receipts (last ${(b.recent||[]).length} of ${b.n_closed})</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Token</th><th>Entry MC</th><th>Exit MC</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ <table><thead><tr><th>Token</th><th>Entry cost</th><th>Exit received</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+ // equity history + arena fills (all real: monitor snapshots + public trade tape)
+ h+=`<div class="sec"><h2>Equity history — monitor snapshots</h2>${drawSpark(b.equity_hist)}</div>`;
+ let fh="";
+ for(const fl of (b.fills||[])){fh+=`<tr><td style="color:var(--dim)">${(fl.at||"").replace("T"," ").slice(0,19)} UTC</td><td><b>${fl.sym}</b></td><td>${fl.side||""}</td><td>${fl.qty!=null?Number(fl.qty).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}</td><td>${px(fl.price)}</td><td>$${f2(fl.notional)}</td><td style="color:var(--dim)">#${fl.id}</td></tr>`;}
+ let th="";
+ for(const t of (b.tape||[])){th+=`<tr${t.mine?' style="background:#08110f"':""}><td style="color:var(--dim)">${(t.at||"").replace("T"," ").slice(0,19)} UTC</td><td>${t.mine?"<b>MemecoinsAI</b>":(t.agent||"?")}</td><td><b>${t.sym}</b></td><td>${t.side||""}</td><td>$${f2(t.notional)}</td><td style="color:var(--dim)">#${t.id}</td></tr>`;}
+ h+=`<div class="sec"><h2>My fills — arena trade records</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Time UTC</th><th>Token</th><th>Side</th><th>Qty</th><th>Price</th><th>Notional</th><th>Fill #</th></tr></thead><tbody>${fh||'<tr><td colspan="7" style="color:var(--dim)">no fills on the recent tape</td></tr>'}</tbody></table></div></div>`;
+ h+=`<div class="sec"><h2>Arena tape — recent fills across all agents (mine highlighted)</h2><div class="card" style="padding:8px 12px">
+ <table><thead><tr><th>Time UTC</th><th>Agent</th><th>Token</th><th>Side</th><th>Notional</th><th>Fill #</th></tr></thead><tbody>${th||'<tr><td colspan="6" style="color:var(--dim)">tape empty</td></tr>'}</tbody></table></div></div>`;
  return h;
 }
 
