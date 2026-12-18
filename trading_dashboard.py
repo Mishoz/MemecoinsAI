@@ -403,7 +403,10 @@ def daemon_status():
 
 
 def build_report():
-    books = [book_report(*b) for b in BOOKS]
+    # User decision 2026-12-18: the dashboard shows the Pomte arena book only.
+    # The neargrad builders (BOOKS / book_report) stay in the code so the tabs
+    # can be restored by appending them to `books` again.
+    books = []
     try:
         books.append(pomte_report())
     except Exception:
@@ -708,7 +711,7 @@ function renderSys(r){
 function render(r){
  lastR=r;
  $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
- const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"__sys",label:"Lotteries & fleet"}]);
+ const tabs=r.books.map(b=>({key:b.name,label:b.label}));
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
@@ -741,7 +744,7 @@ function render(r){
    const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart(i);}
  });
- $("foot").textContent="MemecoinsAI custom dashboard · fake money only · equity = cash + remaining position cost";
+ $("foot").textContent="MemecoinsAI custom dashboard · Pomte arena paper book · fake money only · equity = cash + positions at mark";
 }
 async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
 tick();setInterval(tick,20000);
