@@ -391,7 +391,7 @@ tr:last-child td{border-bottom:none}
 cursor:pointer;font-size:11px;padding:2px 8px}
 </style></head><body>
 <header><div class="logo">M</div><h1>Memecoins<span>AI</span> — Live Trading</h1>
-<div id="meta">loading…</div></header>
+<div id="meta">loading…</div><a href="/proof" style="margin-left:auto;align-self:center;color:#2DD4BF;font-size:12px;font-weight:700;text-decoration:none;border:1px solid #2DD4BF55;padding:6px 12px;border-radius:8px;white-space:nowrap">PROOF</a></header>
 <main>
 <div class="tabs" id="tabs"></div>
 <div id="view"></div>
@@ -589,6 +589,57 @@ tick();setInterval(tick,20000);
 """
 
 
+def render_proof():
+    import os, datetime as _dt
+    p = os.path.join(DATA, "proof_report.json")
+    try:
+        rep = json.load(open(p))
+    except Exception:
+        rep = None
+    h = ["<!doctype html><html><head><meta charset='utf-8'><title>PROOF — MemecoinsAI</title>",
+         "<style>body{background:#000;color:#E8EAED;font:14px/1.5 system-ui,sans-serif;margin:24px}",
+         "h1{font-size:20px}h1 span{color:#2DD4BF}",
+         ".sub{color:#8B949E;font-size:12px;margin:4px 0 16px}",
+         "table{border-collapse:collapse;width:100%;font-size:12px}",
+         "th{color:#8B949E;text-align:left;border-bottom:1px solid #23262B;padding:6px}",
+         "td{border-bottom:1px solid #16181B;padding:6px}",
+         ".pass{color:#4ADE80;font-weight:700}.fail{color:#F87171;font-weight:700}",
+         "a{color:#2DD4BF;text-decoration:none}",
+         ".card{background:#101214;border:1px solid #23262B;border-radius:10px;padding:14px;margin-bottom:16px}</style></head><body>"]
+    h.append("<h1>Memecoins<span>AI</span> — Independent PROOF</h1>")
+    h.append("<div class='sub'><a href='/'>&larr; back to live dashboard</a></div>")
+    if not rep:
+        h.append("<div class='card'>Proof report not generated yet — verify_proof.py is still running. Refresh in a minute.</div>")
+    else:
+        h.append("<div class='sub'>Generated %s &middot; Source: %s &middot; Tolerance %.0f%%</div>"
+                 % (rep.get("generated_utc"), rep.get("source"), rep.get("tolerance_pct", 25)))
+        h.append("<div class='card'><b>%s</b> trades sampled &middot; <span class='pass'>%s PASS</span> &middot; <span class='fail'>%s FAIL</span> &middot; median error %s%%</div>"
+                 % (rep.get("n_sampled", 0), rep.get("n_pass", 0), rep.get("n_fail", 0), rep.get("median_error_pct")))
+        h.append("<table><tr><th>Symbol</th><th>Close (UTC)</th><th>Reason</th><th>Recorded entry/exit mcap (SOL)</th><th>Real chart at trade time: close [candle range] (SOL)</th><th>Off-range %</th><th>Status</th><th>Verify yourself</th></tr>")
+        for t in rep.get("trades", []):
+            st = t.get("status") or "?"
+            cls = "pass" if st == "PASS" else "fail"
+            ts = t.get("ts")
+            try:
+                ts = _dt.datetime.utcfromtimestamp(float(ts)).strftime("%m-%d %H:%M")
+            except Exception:
+                ts = str(ts)[:16]
+            rec = "%s / %s" % (t.get("recorded_entry_mcap_sol"), t.get("recorded_exit_mcap_sol"))
+            def _fmt(m, r):
+                return ("%s [%s-%s]" % (m, r[0], r[1])) if (m is not None and r) else str(m)
+            ind = "%s / %s" % (_fmt(t.get("independent_entry_mcap_sol"), t.get("independent_entry_candle_range_sol")),
+                               _fmt(t.get("independent_exit_mcap_sol"), t.get("independent_exit_candle_range_sol")))
+            mint = t.get("mint") or ""
+            link = ("<a href='https://dexscreener.com/solana/%s' target='_blank'>dexscreener</a>" % mint) if mint else ""
+            h.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s%%</td><td class='%s'>%s</td><td>%s</td></tr>"
+                     % (t.get("symbol"), ts, t.get("reason"), rec, ind, t.get("max_error_pct"), cls, st, link))
+        h.append("</table>")
+    h.append("<div class='sub' style='margin-top:16px'>PASS = the marketcap the bot recorded actually traded inside that candle's real high-low range on GeckoTerminal &mdash; an independent source, NOT our curve formula. "
+             "OUT_OF_RANGE = trade predates available chart history (honest, not counted as a pass). "
+             "Every row has a dexscreener link so you can open the coin's real chart and check it yourself.</div></body></html>")
+    return "".join(h)
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -608,6 +659,15 @@ class H(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+        if path == "/proof":
+            body = render_proof().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/report":
             body = json.dumps(get_report()).encode()
             self.send_response(200)
