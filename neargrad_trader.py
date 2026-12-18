@@ -183,7 +183,7 @@ def main():
                     _day_ok = float(state.get("day_pnl", 0.0)) > -START_BALANCE * NG_DAILY_LOSS_PCT
                     # dead-coin filter: skip coins already bleeding far below their launch high
                     _h = _FLOW.get(mint) or []
-                    if len(_h) >= 6:
+                    if len(_h) >= 3:
                         _rs_pk = max((float(x[1] or 0) for x in _h), default=0.0)
                         if _rs_pk > 0 and mcap < (_rs_pk + 30.0) ** 2 / 32.19 * (1.0 - NG_DEAD_DD_PCT):
                             continue
