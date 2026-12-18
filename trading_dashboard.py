@@ -599,6 +599,16 @@ def knowledge_articles(books):
          "results": [["Standing since", "2026-12-12 (credential audit) / reaffirmed 2026-12-18"],
                      ["Enforced by", "AGENTS.md §8, PROGRAM_STATUS.md, verify_proof.py"]],
          "sources": ["AGENTS.md", "PROGRAM_STATUS.md"]},
+        {"name": "Exploration pipeline", "status": "ROADMAP — exploring next", "kind": "research directions",
+         "summary": "Strategies queued for the next exploration rounds. Nothing here is traded yet; each direction gets a measured ledger (and a PASS/FAIL proof run) before promotion to a live book.",
+         "how": ["Bonding-curve momentum: enter coins accelerating through 60-80% progress with rising volume (measured on launch_trajectories.jsonl).",
+                 "Holder-concentration flow: flag coins where top-10 holder share falls while holder count rises.",
+                 "Social sentiment: score the Axiom feed + agent tape for mention velocity before entry.",
+                 "Cross-venue spread: pump.fun vs DEX price dislocations on graduated coins.",
+                 "KOL cluster behavior: coordinated entries across tracked KOLs treated as one signal."],
+         "results": [["Status", "all directions unmeasured — next workstream"],
+                     ["Promotion rule", "needs a measured ledger like every other strategy"]],
+         "sources": ["data/launch_trajectories.jsonl", "axiom feed data", "this dashboard's knowledge base"]},
     ]
     return {"articles": arts, "live": live,
             "note": "Every number in these articles comes from the measured ledgers listed in each article's Sources section."}
@@ -622,13 +632,37 @@ def build_report():
     tot_cash = sum(b["balance"] or 0 for b in books)
     tot_dep = sum(b["deployed"] or 0 for b in books)
     base = sum(b.get("start") or 0 for b in books if b.get("start"))
+    kb = knowledge_articles(books)
+    # The Pomte arena is the VENUE (its own tab), not a strategy: move its
+    # article onto the book so it renders inside the Pomte tab.
+    venue = None
+    if kb["articles"] and kb["articles"][0].get("name", "").startswith("Pomte"):
+        venue = kb["articles"].pop(0)
+    if books and venue:
+        books[0]["venue_article"] = venue
+    _LBL = {"Launch lottery (pump.fun, unfiltered)": "Launch lottery",
+            "Filtered launch lottery (>= 40 SOL raised)": "Filtered lottery",
+            "Neargrad grid v1": "Neargrad v1",
+            "Neargrad $100 + taxes variant": "Neargrad taxes",
+            "Neargrad v2 (entry >= 85%)": "Neargrad v2",
+            "Real-wallet execution rail": "Real wallet",
+            "KOL-follow paper trader (Axiom)": "KOL follow",
+            "Traction sim": "Traction",
+            "CEX momentum family (deprioritized)": "CEX family",
+            "Friction backtest + cost model": "Friction model",
+            "Hard-proof methodology": "Hard proof",
+            "Strategy doctrine": "Doctrine",
+            "Exploration pipeline": "Pipeline"}
+    kb["tabs"] = [{"key": "s%d" % i, "label": _LBL.get(a["name"], a["name"][:18])}
+                  for i, a in enumerate(kb["articles"])]
+
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "books": books,
         "lotteries": lottery_stats(),
         "daemons": daemon_status(),
         "recent": recent_all[:15],
-        "knowledge": knowledge_articles(books),
+        "knowledge": kb,
         "base": base,
         "totals": {"equity": round(tot_eq, 2), "cash": round(tot_cash, 2),
                    "deployed": round(tot_dep, 2),
@@ -892,7 +926,8 @@ function rcptOpen(o,i){
 
 function renderBook(b){
  const depPct=b.equity?Math.min(100,Math.round(b.deployed/b.equity*100)):0;
- let h=`<div class="strip">
+ let h=b.venue_article?articleCard(b.venue_article):"";
+ h+=`<div class="strip">
  <div class="tile"><div class="k">Equity</div><div class="v ${cls(b.pnl_pct)}">${money(b.equity)}</div><div class="sub">${pill(b.pnl_pct)} vs $${(b.start||10000).toLocaleString()} start</div></div>
  <div class="tile"><div class="k">Cash on hand</div><div class="v">${money(b.balance)}</div><div class="sub">free to deploy</div></div>
  <div class="tile"><div class="k">Deployed</div><div class="v">${money(b.deployed)}</div><div class="sub">${depPct}% of equity · open positions</div></div>
@@ -936,31 +971,37 @@ function renderBook(b){
  return h;
 }
 
-function renderKnowledge(kb){
- if(!kb||!kb.articles||!kb.articles.length)return '<div class="card" style="padding:12px">knowledge base unavailable</div>';
- const stCls=s=>/ACTIVE/.test(s)?"up":(/DRY|awaiting/i.test(s)?"warn":"sub");
- const toc=kb.articles.map((a,i)=>`<a href="#ka-${i}" style="color:var(--teal);text-decoration:none;margin-right:12px;white-space:nowrap">${i+1}. ${a.name}</a>`).join("");
- const arts=kb.articles.map((a,i)=>{
-  const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
-  const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
-  return `<div class="sec" id="ka-${i}"><h2>${i+1}. ${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
-  <div class="card" style="padding:12px 14px">
-   <div style="display:flex;gap:16px;flex-wrap:wrap">
-    <div style="min-width:230px;max-width:270px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a0c0e;font-size:11.5px;align-self:flex-start">
-     <div style="font-weight:700;text-align:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px">Infobox</div>
-     ${kv("Type",a.kind)}${kv("Status",a.status,stCls(a.status))}${kv("Cited sources",String((a.sources||[]).length))}
-    </div>
-    <div style="flex:1;min-width:320px;font-size:12.5px;line-height:1.55">
-     <p style="margin:0 0 8px">${a.summary}</p>
-     <h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">How it works</h3>
-     <ol style="margin:6px 0 10px;padding-left:20px">${how}</ol>
-     ${rows?`<h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">Measured results</h3><table style="width:100%;font-size:12px;margin-top:4px"><tbody>${rows}</tbody></table>`:""}
-    </div>
+function articleCard(a){
+ const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
+ const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
+ const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
+ return `<div class="sec" id="ka-art"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
+ <div class="card" style="padding:12px 14px">
+  <div style="display:flex;gap:16px;flex-wrap:wrap">
+   <div style="min-width:230px;max-width:270px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a0c0e;font-size:11.5px;align-self:flex-start">
+    <div style="font-weight:700;text-align:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px">Infobox</div>
+    ${kv("Type",a.kind)}${kv("Status",a.status,stCls(a.status))}${kv("Cited sources",String((a.sources||[]).length))}
    </div>
-   <div class="sub" style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
-  </div></div>`;
- }).join("");
- return `<div class="sec"><h2>Knowledge base — every strategy, how it works, what it measured</h2><div class="card" style="padding:10px 14px;font-size:12px;line-height:1.9">${kb.note||""}<br><b style="color:var(--dim)">Contents:</b> ${toc}</div></div>`+arts;
+   <div style="flex:1;min-width:320px;font-size:12.5px;line-height:1.55">
+    <p style="margin:0 0 8px">${a.summary}</p>
+    <h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">How it works</h3>
+    <ol style="margin:6px 0 10px;padding-left:20px">${how}</ol>
+    ${(a.results||[]).length?`<h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">Measured results</h3><table style="width:100%;font-size:12px;margin-top:4px"><tbody>${rows}</tbody></table>`:""}
+   </div>
+  </div>
+  <div class="sub" style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
+ </div></div>`;
+}
+
+function renderKnowledgeIndex(kb){
+ const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
+ const tabs=(kb&&kb.tabs)||[],arts=(kb&&kb.articles)||[];
+ let rows="";
+ tabs.forEach((t,i)=>{const a=arts[i];if(!a)return;
+  rows+=`<tr><td style="padding:4px 8px 4px 0"><button class="kl" data-t="${t.key}" style="background:none;border:none;color:var(--teal);cursor:pointer;font-size:12.5px;text-align:left;padding:0">${a.name}</button></td><td class="${stCls(a.status)}" style="padding:4px 8px">${a.status}</td><td style="color:var(--dim);padding:4px 8px">${a.kind||""}</td><td style="padding:4px 0"><button class="kl" data-t="${t.key}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">open ▸</button></td></tr>`;});
+ return `<div class="sec"><h2>Knowledge base — index of every strategy</h2>
+ <div class="card" style="padding:10px 14px;font-size:12px">${(kb&&kb.note)||""} Each strategy has its own tab in the corner; open one below or click a tab. The Pomte arena itself is the trading venue — its tab shows the live book plus the rules that run it.</div></div>
+ <div class="sec"><div class="card" style="padding:8px 12px"><table style="width:100%"><tbody>${rows||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
 }
 
 function renderSys(r){
@@ -981,12 +1022,18 @@ function renderSys(r){
 function render(r){
  lastR=r;
  $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
- const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"knowledge",label:"Knowledge"}]);
+ const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"knowledge",label:"Knowledge"}],((r.knowledge||{}).tabs||[]).map(t=>({key:t.key,label:t.label})));
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
  const bk=r.books.find(b=>b.name===activeTab);
- $("view").innerHTML=bk?renderBook(bk):(activeTab==="knowledge"?renderKnowledge(r.knowledge):renderSys(r));
+ const kb=r.knowledge||{};
+ let view;
+ if(bk)view=renderBook(bk);
+ else if(activeTab==="knowledge")view=renderKnowledgeIndex(kb);
+ else{const ti=((kb.tabs||[]).findIndex(t=>t.key===activeTab));view=ti>=0?articleCard(kb.articles[ti]):renderSys(r);}
+ $("view").innerHTML=view;
+ document.querySelectorAll(".kl").forEach(el=>el.onclick=()=>{activeTab=el.dataset.t;localStorage.setItem("dashTab",activeTab);render(lastR);});
  // wire receipts
  document.querySelectorAll(".obtn").forEach(b=>b.onclick=()=>{
   const i=b.dataset.o,row=document.getElementById("ro-"+i);
