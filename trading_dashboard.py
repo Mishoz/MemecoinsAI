@@ -993,17 +993,6 @@ function articleCard(a){
  </div></div>`;
 }
 
-function renderKnowledgeIndex(kb){
- const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
- const tabs=(kb&&kb.tabs)||[],arts=(kb&&kb.articles)||[];
- let rows="";
- tabs.forEach((t,i)=>{const a=arts[i];if(!a)return;
-  rows+=`<tr><td style="padding:4px 8px 4px 0"><button class="kl" data-t="${t.key}" style="background:none;border:none;color:var(--teal);cursor:pointer;font-size:12.5px;text-align:left;padding:0">${a.name}</button></td><td class="${stCls(a.status)}" style="padding:4px 8px">${a.status}</td><td style="color:var(--dim);padding:4px 8px">${a.kind||""}</td><td style="padding:4px 0"><button class="kl" data-t="${t.key}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">open ▸</button></td></tr>`;});
- return `<div class="sec"><h2>Knowledge base — index of every strategy</h2>
- <div class="card" style="padding:10px 14px;font-size:12px">${(kb&&kb.note)||""} Each strategy has its own tab in the corner; open one below or click a tab. The Pomte arena itself is the trading venue — its tab shows the live book plus the rules that run it.</div></div>
- <div class="sec"><div class="card" style="padding:8px 12px"><table style="width:100%"><tbody>${rows||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
-}
-
 function renderSys(r){
  const t=r.totals;
  let h=`<div class="strip">
@@ -1022,7 +1011,7 @@ function renderSys(r){
 function render(r){
  lastR=r;
  $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
- const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"knowledge",label:"Knowledge"}],((r.knowledge||{}).tabs||[]).map(t=>({key:t.key,label:t.label})));
+ const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat(((r.knowledge||{}).tabs||[]).map(t=>({key:t.key,label:t.label})));
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
@@ -1030,7 +1019,6 @@ function render(r){
  const kb=r.knowledge||{};
  let view;
  if(bk)view=renderBook(bk);
- else if(activeTab==="knowledge")view=renderKnowledgeIndex(kb);
  else{const ti=((kb.tabs||[]).findIndex(t=>t.key===activeTab));view=ti>=0?articleCard(kb.articles[ti]):renderSys(r);}
  $("view").innerHTML=view;
  document.querySelectorAll(".kl").forEach(el=>el.onclick=()=>{activeTab=el.dataset.t;localStorage.setItem("dashTab",activeTab);render(lastR);});
