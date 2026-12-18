@@ -350,6 +350,7 @@ def pomte_report():
                 "sym": sym, "cost": round(cost, 2),
                 "age_h": _age_h(ent["ts"]) if ent.get("ts") else None,
                 "mint": mint_map.get(sym), "peak": peak, "book": "Pomte arena",
+                "strategy": ent.get("strategy"), "thesis": ent.get("thesis"),
                 "price": mark or None, "avg_cost": avg or None,
                 "qty": float(h.get("qty") or 0) or None,
                 "upnl_usd": round(upnl, 2), "upnl_pct": upnl_pct,
@@ -363,7 +364,8 @@ def pomte_report():
                     "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None,
                               "progress": None,
                               "stake": float(ent["notional"]) if ent.get("notional") is not None else None,
-                              "total_cost": cost,
+                              "total_cost": cost, "strategy": ent.get("strategy"),
+                              "thesis": ent.get("thesis"),
                               "fill_price": ent.get("price"), "fill_qty": ent.get("qty")},
                     "sells": [],
                     "live": {"sold_usd": round(sold, 2), "levels_sold": [], "peak_mcap": None,
@@ -386,11 +388,13 @@ def pomte_report():
             recent.append({
                 "sym": sym, "ret": s.get("upnl_pct"), "reason": s.get("reason"),
                 "ts": s.get("ts"), "mint": mint_map.get(sym),
+                "strategy": ent.get("strategy"), "thesis": ent.get("thesis"),
                 "entry_mc": None, "exit_mc": None, "unit": "$", "age_min": None,
                 "held_min": _held_min(ent.get("ts"), s.get("ts")) if ent.get("ts") and s.get("ts") else None,
                 "receipt": {
                     "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None, "progress": None,
                               "stake": ent_cost, "total_cost": ent_cost,
+                              "strategy": ent.get("strategy"), "thesis": ent.get("thesis"),
                               "fill_price": ent.get("price"), "fill_qty": ent.get("qty")},
                     "sells": [],
                     "live": {"sold_usd": received or 0, "levels_sold": [], "peak_mcap": None},
@@ -718,6 +722,8 @@ async function loadChart(i){
 function rcptHtml(x,i){
  const r=x.receipt;if(!r)return"";
  const e=r.entry||{},lv=r.live||{},f=r.final||{},tt=r.totals||{};
+ const REASON={scale_out:"scale-out 50% at +35% uP&L",trail:"trailing stop — 16% giveback from peak",dead_cut:"dead-cut at −25% uP&L"};
+ const why=`WHY BOUGHT — ${x.strategy||e.strategy||"no strategy recorded"}${(x.thesis&&x.thesis.stance)?` · latest thesis (arena model): <b>${x.thesis.stance}</b>/${x.thesis.conviction||"?"} — ${(x.thesis.text||"").slice(0,180)}`:""}`;
  const sells=(r.sells||[]).map(s=>`<tr><td>${s.level!=null?Number(s.level).toFixed(2):"?"}x</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
  const soldLine=lv.sold_usd>0?`sells: <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" leg"+(lv.levels_sold.length>1?"s":"")+")":""}`:"";
  const pnl=(tt.net_pnl!=null?tt.net_pnl:(f.net!=null?f.net-(e.stake||0):null));
@@ -727,14 +733,16 @@ function rcptHtml(x,i){
  <div id="chart-${i}" data-mint="${x.mint||""}" data-entry="${e.ts_iso||""}" data-exit="${f.ts_iso||""}" data-entrymc="${e.mcap_sol!=null?e.mcap_sol:""}" data-exitmc="${f.mcap_sol!=null?f.mcap_sol:""}" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ <tr><td colspan="6" style="padding-top:6px">${why}</td></tr>
  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS — level / mcap / gross / tax / slippage / net</td></tr>`+sells:(soldLine?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">${soldLine}</td></tr>`:"")}
- <tr><td colspan="6" style="padding-top:6px">EXIT FILL — ${exitFill} · close: ${f.reason||"?"} at ${f.ts_iso||"?"} · held ${held}</td></tr>
+ <tr><td colspan="6" style="padding-top:6px">EXIT FILL — ${exitFill} · close: ${REASON[f.reason]||f.reason||"?"} at ${f.ts_iso||"?"} · held ${held}</td></tr>
  <tr><td colspan="6" style="padding-top:8px">${tt.taxes_paid!=null?"taxes paid <b>$"+f2(tt.taxes_paid)+"</b> · ":""}net received <b>$${tt.net_received!=null?f2(tt.net_received):"—"}</b> · cost <b>$${tt.total_cost!=null?tt.total_cost:"?"}</b> → <b class="${(pnl||0)>=0?"up":"dn"}">${pnl!=null?sign(pnl)+"$"+f2(Math.abs(pnl))+" ("+sign(tt.pnl_pct)+"%)":"—"}</b></td></tr>
  </tbody></table></div>`;
 }
 
 function rcptOpen(o,i){
  const rc=o.receipt||{},e=rc.entry||{},lv=rc.live||{},fl=o.fill||{},mk=o.mkt||{};
+ const why=`WHY BOUGHT — ${o.strategy||"no strategy recorded"}${o.thesis&&o.thesis.stance?` · latest thesis (arena model): <b>${o.thesis.stance}</b>/${o.thesis.conviction||"?"} — ${(o.thesis.text||"").slice(0,180)}`:""}`;
  const sells=(rc.sells||[]).map(s=>`<tr><td>${(s.level!=null?Number(s.level).toFixed(2):"?")+"x"}</td><td>${mc(s.mcap_sol,"SOL")}</td><td>$${f2(s.gross)}</td><td>$${f3(s.tax)}</td><td>$${f3(s.slippage)}</td><td><b>$${f2(s.net)}</b></td></tr>`).join("");
  const soldLine=lv.sold_usd>0?`sold so far <b>$${lv.sold_usd.toFixed(2)}</b>${lv.levels_sold&&lv.levels_sold.length?" ("+lv.levels_sold.length+" leg"+(lv.levels_sold.length>1?"s":"")+")":""}`:"no sells yet";
  const fillLine=fl.id?`<tr><td colspan="6" style="padding-top:6px">ARENA FILL <b>#${fl.id}</b> — ${fl.at||""} · ${Number(fl.qty||e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})} ${o.sym} @ ${px(fl.price)} · notional $${f2(fl.price*fl.qty||e.stake||0)}</td></tr>`:"";
@@ -745,6 +753,7 @@ function rcptOpen(o,i){
  <div id="chart-o${i}" data-mint="${o.mint||""}" data-entry="${e.ts_iso||""}" data-exit="" style="margin:2px 0 10px"><div class="sub">loading price chart…</div></div>
  <table style="width:100%;font-size:12px"><tbody>
  <tr><td style="color:var(--dim)">BUY ${e.ts_iso||""}</td><td>${e.fill_price!=null?"fill @ "+px(e.fill_price)+" × "+Number(e.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0})+" units":"—"}</td><td>stake $${e.stake!=null?e.stake:"?"}</td><td colspan="3"><b>cost $${e.total_cost!=null?e.total_cost:"?"}</b></td></tr>
+ <tr><td colspan="6" style="padding-top:6px">${why}</td></tr>
  ${fillLine}${posLine}${rules}${mktLine}
  ${sells?`<tr><td colspan="6" style="color:var(--dim);padding-top:6px">SELLS SO FAR</td></tr>`+sells:""}
  <tr><td colspan="6" style="padding-top:8px">${soldLine} · remaining at cost <b>$${(lv.remaining||0).toFixed(2)}</b> · <span style="color:var(--warn)">position OPEN — receipt finalizes on exit</span></td></tr>
@@ -771,19 +780,19 @@ function renderBook(b){
  let oh="";
  let oi=0;
  for(const o of (b.open||[])){const i=oi++;
-  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</td><td>${pill(o.upnl_pct)}</td><td>${px(o.peak)}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="8" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
- h+=`<div class="sec"><h2>Open positions — receipts for every coin bought (${(b.open||[]).length})</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Token</th><th>Age</th><th>Value</th><th>P&L $</th><th>P&L %</th><th>Peak</th><th>Sold</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+  oh+=`<tr><td>${dexLink(o.sym,o.mint)}</td><td>${o.age_h!=null?o.age_h+"h":"?"}</td><td>${money(o.cost)}</td><td class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</td><td>${pill(o.upnl_pct)}</td><td>${px(o.peak)}</td><td>${money((o.receipt&&o.receipt.live&&o.receipt.live.sold_usd)||0)}</td><td style="max-width:230px;color:var(--dim);font-size:10.5px" title="${(o.strategy||"").replace(/"/g,"&quot;")}">${(o.strategy||"—").slice(0,44)}</td><td><button class="obtn" data-o="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  oh+=`<tr id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none"><td colspan="9" style="background:#0a0c0e;padding:0">${rcptOpen(o,i)}</td></tr>`;}
+  h+=`<div class="sec"><h2>Open positions — receipts for every coin bought (${(b.open||[]).length})</h2><div class="card" style="padding:8px 12px">
+  <table><thead><tr><th>Token</th><th>Age</th><th>Value</th><th>P&L $</th><th>P&L %</th><th>Peak</th><th>Sold</th><th>Why bought</th><th></th></tr></thead><tbody>${oh||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
  // closed trades with receipts
  let ch="";
  let ci=0;
  for(const x of (b.recent||[])){const i=ci++;
   const tt=(x.receipt&&x.receipt.totals)||{};
-  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</td><td>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="6" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
- h+=`<div class="sec"><h2>Closed trades — receipts (last ${(b.recent||[]).length} of ${b.n_closed})</h2><div class="card" style="padding:8px 12px">
- <table><thead><tr><th>Token</th><th>Entry cost</th><th>Exit received</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
+  ch+=`<tr><td>${dexLink(x.sym,x.mint)}</td><td>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</td><td>${x.receipt&&x.receipt.final&&x.receipt.final.fill_price!=null?px(x.receipt.final.fill_price)+" × "+Number(x.receipt.final.fill_qty||0).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}</td><td>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</td><td class="${cls(x.ret)}"><b>${sign(x.ret)}%</b></td><td style="color:var(--dim)">${x.reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
+  ch+=`<tr id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none"><td colspan="7" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
+  h+=`<div class="sec"><h2>Closed trades — receipts (last ${(b.recent||[]).length} of ${b.n_closed})</h2><div class="card" style="padding:8px 12px">
+  <table><thead><tr><th>Token</th><th>Entry cost</th><th>Sold at</th><th>Exit received</th><th>Result</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
  // equity history + arena fills (all real: monitor snapshots + public trade tape)
  h+=`<div class="sec"><h2>Equity history — monitor snapshots</h2>${drawSpark(b.equity_hist)}</div>`;
  let fh="";
