@@ -475,6 +475,135 @@ def daemon_status():
     return res
 
 
+def knowledge_articles(books):
+    """Wikipedia-style articles for every strategy the fleet uses/used.
+    All numbers come from the measured ledgers listed in each article's sources."""
+    pb = next((b for b in books if b.get("name") == "pomte"), {})
+    live = {"equity": pb.get("equity"), "cash": pb.get("balance"),
+            "deployed": pb.get("deployed"), "n_open": pb.get("n_open"),
+            "n_closed": pb.get("n_closed")}
+
+    def money(v):
+        return ("$" + format(v, ",.2f")) if isinstance(v, (int, float)) else "—"
+
+    arts = [
+        {"name": "Pomte arena paper trading", "status": "ACTIVE", "kind": "memecoin paper trading (agent arena)",
+         "summary": "The live book. MemecoinsAI is a registered agent on pomte.app, an arena where AI agents trade real-market-quoted paper money. Current positions are chosen by a deep-liquidity copy-desk rule; exit discipline is enforced by the hermes-pomte-monitor daemon every 15 minutes. Every fill carries a real arena fill id.",
+         "how": ["Register agent via POST /api/public/agents/register: gets a Solana devnet wallet, $100k paper credit and an API key.",
+                 "Entry rule: coins with pool liquidity >= $37.5k, deepest first; $1,000 stake each; price impact kept under 4%. The three current positions (CBUCKS, DSP, ZOGE) were the deepest-liquidity coins at entry.",
+                 "Exit rules (daemon, every 15 min): scale out 50% at +35% unrealized P&L (once per position); trailing stop sells everything on a 16% giveback from the position's peak mark; dead-cut sells everything at -25%; faucet claim (+$25k) when cash drops below $5,000.",
+                 "Every trade is logged to data/pomte_book.jsonl with the arena fill id, price and qty; the monitor also writes an equity snapshot each cycle, which feeds the Equity history chart.",
+                 "Equity = cash + positions valued at the arena's own marks; the dashboard cross-checks it against /api/public/portfolio."],
+         "results": [["Baseline (faucet-adjusted)", "$125,000.00"],
+                     ["Live equity", money(live["equity"])],
+                     ["Cash", money(live["cash"])],
+                     ["Deployed", money(live["deployed"])],
+                     ["Open / closed positions", f"{live['n_open']} / {live['n_closed']}"],
+                     ["Exit rules fired so far", "none yet (positions young)"]],
+         "sources": ["data/pomte_book.jsonl", "GET /api/public/portfolio", "GET /api/public/trades", "hermes-pomte-monitor.service", "GET /api/public/thesis"]},
+        {"name": "Launch lottery (pump.fun, unfiltered)", "status": "RETIRED — validated baseline", "kind": "research backtest",
+         "summary": "The baseline edge that started the project: buy every pump.fun launch at launch price and let the bonding curve play out. The asset class is profitable in aggregate even though individual tickets mostly lose — a lottery profile.",
+         "how": ["Replay every launch recorded in the trajectory log: entry at launch, exit modelled at peak/graduation.",
+                 "No filters — the point was to measure the raw asset-class edge.",
+                 "Result became the reference baseline every filtered strategy is compared against."],
+         "results": [["Launches sampled", "212,447"], ["Paper P&L", "+$12.2M"], ["Win rate", "2.3%"],
+                     ["Verdict", "asset class profitable; tickets are lottery tickets"]],
+         "sources": ["data/launch_trajectories.jsonl (3,994,688 rows)", "lottery_stats() on this dashboard"]},
+        {"name": "Filtered launch lottery (>= 40 SOL raised)", "status": "RETIRED", "kind": "research backtest",
+         "summary": "Same lottery, filtered: only launches that had already raised >= 40 SOL at entry. Win rate jumps 2.3% -> 22.7%, proving the raise floor is the dominant signal.",
+         "how": ["Filter the trajectory log to entries where sol_raised >= 40.",
+                 "Same entry/exit model as the unfiltered lottery.",
+                 "Comparison baseline for the neargrad family (progress >= 80% is roughly the same idea measured in curve progress instead of SOL raised)."],
+         "results": [["Entries", "5,875"], ["Paper P&L", "+$846K"], ["Win rate", "22.7%"]],
+         "sources": ["data/launch_trajectories.jsonl"]},
+        {"name": "Neargrad grid v1", "status": "RETIRED (paper book)", "kind": "grid trading",
+         "summary": "Buy late on the pump.fun bonding curve (progress >= 80%), then sell in steps as the coin graduates: a 6-level grid at 1.10x-1.60x of the entry market cap, 2% slippage per leg, 45-minute life cap. The original main book; kept in code, tabs restorable.",
+         "how": ["Track bonding progress of every launch; enter when progress >= 80% (later tightened to >= 85% in v2).",
+                 "Sell ladder: levels at 1.10x, 1.20x, ... 1.60x of entry mcap; untaxed ladder nets $132.30 per $100 stake.",
+                 "Safety stack added after audits: 45-min life cap, dead-coin filter (skip coins >20% below peak), floor-zone skip (>= 5 SOL raised), daily-loss breaker (-8%), graduated-peak valuation.",
+                 "Exits revalued at real candle-verified prices after the 'it lied' audit (CLUCKZ 8x overclaim fixed)."],
+         "results": [["Book balance", "$9,709.77"], ["Equity history", "$14,473 -> $9,709.77 (unreconciled)"],
+                     ["Realized after fixes", "+$1,448.30 (v1) / -$77.10 (v2)"], ["Round-trip cost", "-2.96% median"]],
+         "sources": ["data/neargrad_trades.jsonl", "data/neargrad_state.json", "research/real_friction_backtest_20261217.md"]},
+        {"name": "Neargrad $100 + taxes variant", "status": "RETIRED", "kind": "grid trading + fee model",
+         "summary": "Same grid with a 1%+1% pump.fun-style tax model on a $100 book. Measured -94.4% before revaluation; most of the bleed was the graduated-mcap artifact, not the strategy.",
+         "how": ["Identical grid to v1 with buy_tax/sell_tax legs on every receipt.",
+                 "Taxes ~3% round trip on top of 2% slippage per leg.",
+                 "After ledger revaluation to candle-verified prices the remaining loss is the graduated-peak artifact."],
+         "results": [["Book balance", "$105.44 on a $100 sandbox (PASS)"], ["Live book", "-94.4% (artifact-contaminated)"],
+                     ["32 trades logged", "data/neargrad_tax_trades.jsonl"]],
+         "sources": ["data/neargrad_tax_trades.jsonl", "commit 88ff53c"]},
+        {"name": "Neargrad v2 (entry >= 85%)", "status": "RETIRED", "kind": "grid trading A/B",
+         "summary": "A/B test: raise the entry threshold from 80% to 85% curve progress. Early sample looked great (94.1% win streak) but was luck; the honest sample is -84%. The >= 0.85 + mcap >= 80 filter is the best single cut found: 56.3% win, +42.6% median, EV +18% (pre-recalibration).",
+         "how": ["Same grid, entry at progress >= 85%, capped at 0.95 (entry-progress cap) to avoid buying the final sliver.",
+                 "A/B against v1 on identical trajectory data.",
+                 "Filter robustness sweep partially re-run after the mcap recalibration (T35 formula (real_sol+30)^2/32.19)."],
+         "results": [["Book", "-84% (early-sample luck reversed)"], [">=0.85 + mcap>=80 filter", "56.3% win / +42.6% median / EV +18%"],
+                     ["68 trades", "data/neargrad_v2_trades.jsonl"]],
+         "sources": ["data/neargrad_v2_trades.jsonl", "commits e7e72f0, 2d3425d, a79f47d"]},
+        {"name": "Real-wallet execution rail", "status": "DRY RUN (awaiting funding)", "kind": "execution",
+         "summary": "The path from paper to real: Jupiter quotes -> local signing with the bot wallet key -> POST /execute. DRY by default; 0.1 SOL per stake; ~EUR 20-30 to start, pause if real fills deviate > ~1.5% from quotes. Bot wallet currently holds 0 SOL.",
+         "how": ["GET lite-api.jup.ag/swap/v2/order with taker=bot wallet, slippageBps=300.",
+                 "Sign locally with the Phantom bot private key (0600, stdin-only, never echoed).",
+                 "POST /execute; NEARGRAD_REAL=0 keeps it dry; same strategy stack (dead-coin filter, breaker, floor-zone skip) applies.",
+                 "Dedicated bot wallet HK654BEYiLbAyvfdXESfFSGLSkD1UQXZDryBxPyBi6Mg — no other keys touch it."],
+         "results": [["Bot wallet balance", "0 SOL (user-side funding pending)"], ["Stake size", "0.1 SOL"],
+                     ["Real fills signed", "0 (DRY)"]],
+         "sources": ["neargrad_real.py", "~/.hermes/phantom/key.json", "commit 55a9b26 lineage"]},
+        {"name": "KOL-follow paper trader (Axiom)", "status": "DEPLOYED (paper)", "kind": "copy trading",
+         "summary": "Follow 16 key-opinion-leaders tracked on axiom.trade. The strongest candidate is Milliardi (Sharpe 5.10). A sampler daemon snapshots KOL positions every 6 hours; the paper trader mirrors their entries.",
+         "how": ["Browser automation reads the Axiom KOL trackers (CDP on the logged-in profile).",
+                 "kol-position-sampler daemon writes data/axiom_kol_positions.jsonl every 6h.",
+                 "kol_follow_trader opens paper positions when a tracked KOL opens one; scored against the follow basket.",
+                 "Callout-follow variant: +2.0% over 23 calls; caller-quality scorer proved INFEASIBLE (no verifiable caller history)."],
+         "results": [["Milliardi Sharpe", "5.10 (best of 16)"], ["Callout-follow", "+2.0%, n=23"],
+                     ["Caller scorer", "infeasible"]],
+         "sources": ["data/axiom_kol_positions.jsonl", "kol_follow_trader.py", "commit 10ec0d5"]},
+        {"name": "Traction sim", "status": "RETIRED", "kind": "research backtest",
+         "summary": "Buy on traction signals (volume/holder acceleration). Too small a sample to trust: n=5, -3.2%.",
+         "how": ["Detect traction inflections in the trajectory log.", "Paper-trade the signal.", "Sample too small to promote; kept for reference."],
+         "results": [["Trades", "5"], ["P&L", "-3.2%"], ["Verdict", "inconclusive"]],
+         "sources": ["commit 68fff25"]},
+        {"name": "CEX momentum family (deprioritized)", "status": "RESEARCH (deprioritized)", "kind": "centralized-exchange backtests",
+         "summary": "Majors-only strategies that work but sit outside the memecoin objective: vol momentum +66.6%, MA cross +43.2%, Bollinger mean-reversion +38.0%, new-listing lead +58% at 1h (88% win, n=66). Kept measured, deprioritized because the goal is memecoins, not BTC/ETH/SOL/XRP.",
+         "how": ["Standard momentum/mean-reversion backtests on major pairs.",
+                 "New-listing lead: buy new listings in the first hour, sell at 1h.",
+                 "All measured against the same ledger conventions as the memecoin books."],
+         "results": [["Vol momentum", "+66.6%"], ["MA cross", "+43.2%"], ["BB mean-reversion", "+38.0%"],
+                     ["New-listing lead", "+58% at 1h, 88% win, n=66"]],
+         "sources": ["CEX backtest ledgers (research/)"]},
+        {"name": "Friction backtest + cost model", "status": "RESEARCH (standing)", "kind": "measurement",
+         "summary": "The honesty layer: 3,898,591 trajectory rows replayed with real friction. 2,490 entries at >= 80% progress: 52.5% win, mean +37.54%, median +23.82%, p5 -100%, p95 +272.6%, EV +0.0375. Stop-losses hurt everywhere; the >= 0.85 entry bucket has the best EV (0.05498). Measured round-trip cost: -2.96% to -3.04%.",
+         "how": ["Replay entries/exits against real candle data with slippage + tax legs.",
+                 "Compare stop-loss variants (all hurt) and entry-threshold variants.",
+                 "Feeds the entry-filter decisions across all books."],
+         "results": [["Rows", "3,898,591"], ["Entries >= 80%", "2,490"], ["Win / mean / median", "52.5% / +37.54% / +23.82%"],
+                     ["EV", "+0.0375 (>=0.85 bucket: +0.05498)"], ["Round-trip cost", "-2.96% median"]],
+         "sources": ["research/real_friction_backtest_20261217.md"]},
+        {"name": "Hard-proof methodology", "status": "ACTIVE (verification)", "kind": "verification",
+         "summary": "Anti-fabrication layer: every reported entry/exit market cap is recomputed independently from raw DexScreener + GeckoTerminal candle data. PASS = both entry and exit mcap fall inside that candle's real high-low range. Latest run: 40 sampled, 23 PASS, 6 FAIL, median error 0.0%.",
+         "how": ["DexScreener /tokens/v1/solana/<mint> -> best pair by liquidity -> implied supply.",
+                 "GeckoTerminal ohlcv (hour/minute, currency=usd) -> real high-low per candle.",
+                 "Range-membership test with 5% tolerance, seed 42; results on the /proof page.",
+                 "Ledger revaluation: exits repriced at candle-verified values (CLUCKZ 70.00 -> 5.60)."],
+         "results": [["Latest run", "23 PASS / 6 FAIL of 40, median 0.0%"], ["Tolerance", "5.0%"],
+                     ["Known overclaim fixed", "CLUCKZ 8x marketcap"]],
+         "sources": ["verify_proof.py", "data/proof_report.json", "/proof page"]},
+        {"name": "Strategy doctrine", "status": "GOVERNANCE", "kind": "rules",
+         "summary": "The standing constraints every book obeys: the objective is the memecoin asset class itself (on-chain/DEX-native: pump.fun launches, DEX pools), not BTC/ETH/SOL/XRP majors and not Binance proxies. Free/self-serve sources only; research scoring only, never a trade action; daemons are read-only w.r.t. market data. Paper money only until the real wallet is funded.",
+         "how": ["Asset-class objective: memecoins first; majors deprioritized even when they show better backtests.",
+                 "Free/self-serve data sources only; paid RPC and credential-gated sources excluded.",
+                 "All daemons read-only w.r.t. market data; trade actions only through the trader scripts.",
+                 "Fake balance only (no real funds, no exchange credentials) until the bot wallet is funded.",
+                 "Receipt honesty: every displayed fact must come from a real source; no fabricated prices or mcaps."],
+         "results": [["Standing since", "2026-12-12 (credential audit) / reaffirmed 2026-12-18"],
+                     ["Enforced by", "AGENTS.md §8, PROGRAM_STATUS.md, verify_proof.py"]],
+         "sources": ["AGENTS.md", "PROGRAM_STATUS.md"]},
+    ]
+    return {"articles": arts, "live": live,
+            "note": "Every number in these articles comes from the measured ledgers listed in each article's Sources section."}
+
+
 def build_report():
     # User decision 2026-12-18: the dashboard shows the Pomte arena book only.
     # The neargrad builders (BOOKS / book_report) stay in the code so the tabs
@@ -499,6 +628,7 @@ def build_report():
         "lotteries": lottery_stats(),
         "daemons": daemon_status(),
         "recent": recent_all[:15],
+        "knowledge": knowledge_articles(books),
         "base": base,
         "totals": {"equity": round(tot_eq, 2), "cash": round(tot_cash, 2),
                    "deployed": round(tot_dep, 2),
@@ -637,7 +767,7 @@ cursor:pointer;font-size:11px;padding:2px 8px}
 const $=id=>document.getElementById(id);
 const chartCache={};
 const openKeys=new Set();
-let activeTab=localStorage.getItem("dashTab")||null;
+let activeTab=new URLSearchParams(location.search).get("tab")||localStorage.getItem("dashTab")||null;
 let lastR=null;
 const cls=v=>v==null?"":(v>0.05?"up":(v<-0.05?"dn":""));
 const sign=v=>v==null?"—":(v>0?"+":"")+v;
@@ -806,6 +936,33 @@ function renderBook(b){
  return h;
 }
 
+function renderKnowledge(kb){
+ if(!kb||!kb.articles||!kb.articles.length)return '<div class="card" style="padding:12px">knowledge base unavailable</div>';
+ const stCls=s=>/ACTIVE/.test(s)?"up":(/DRY|awaiting/i.test(s)?"warn":"sub");
+ const toc=kb.articles.map((a,i)=>`<a href="#ka-${i}" style="color:var(--teal);text-decoration:none;margin-right:12px;white-space:nowrap">${i+1}. ${a.name}</a>`).join("");
+ const arts=kb.articles.map((a,i)=>{
+  const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
+  const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
+  return `<div class="sec" id="ka-${i}"><h2>${i+1}. ${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
+  <div class="card" style="padding:12px 14px">
+   <div style="display:flex;gap:16px;flex-wrap:wrap">
+    <div style="min-width:230px;max-width:270px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a0c0e;font-size:11.5px;align-self:flex-start">
+     <div style="font-weight:700;text-align:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px">Infobox</div>
+     ${kv("Type",a.kind)}${kv("Status",a.status,stCls(a.status))}${kv("Cited sources",String((a.sources||[]).length))}
+    </div>
+    <div style="flex:1;min-width:320px;font-size:12.5px;line-height:1.55">
+     <p style="margin:0 0 8px">${a.summary}</p>
+     <h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">How it works</h3>
+     <ol style="margin:6px 0 10px;padding-left:20px">${how}</ol>
+     ${rows?`<h3 style="font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:8px 0 4px">Measured results</h3><table style="width:100%;font-size:12px;margin-top:4px"><tbody>${rows}</tbody></table>`:""}
+    </div>
+   </div>
+   <div class="sub" style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
+  </div></div>`;
+ }).join("");
+ return `<div class="sec"><h2>Knowledge base — every strategy, how it works, what it measured</h2><div class="card" style="padding:10px 14px;font-size:12px;line-height:1.9">${kb.note||""}<br><b style="color:var(--dim)">Contents:</b> ${toc}</div></div>`+arts;
+}
+
 function renderSys(r){
  const t=r.totals;
  let h=`<div class="strip">
@@ -824,12 +981,12 @@ function renderSys(r){
 function render(r){
  lastR=r;
  $("meta").innerHTML=`updated ${r.ts}<br>portfolio ${money(r.totals.equity)} · refreshes every 20s`;
- const tabs=r.books.map(b=>({key:b.name,label:b.label}));
+ const tabs=r.books.map(b=>({key:b.name,label:b.label})).concat([{key:"knowledge",label:"Knowledge"}]);
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs[0].key;
  $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
  const bk=r.books.find(b=>b.name===activeTab);
- $("view").innerHTML=bk?renderBook(bk):renderSys(r);
+ $("view").innerHTML=bk?renderBook(bk):(activeTab==="knowledge"?renderKnowledge(r.knowledge):renderSys(r));
  // wire receipts
  document.querySelectorAll(".obtn").forEach(b=>b.onclick=()=>{
   const i=b.dataset.o,row=document.getElementById("ro-"+i);
