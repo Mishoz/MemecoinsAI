@@ -15,7 +15,7 @@ receipt object).
 
 Stdlib only. Port 8660. Black theme.
 """
-import json, os, subprocess, time, statistics, urllib.request
+import calendar, json, os, subprocess, time, statistics, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -24,6 +24,10 @@ START = 10000.0
 STARTS = {"neargrad_tax": 100.0, "neargrad_v2": 100.0}   # per-book starting capital overrides
 PORT = 8660
 RECENT_CAP = 40
+
+POMTE_KEY = os.path.expanduser("~/.hermes/pomte/agent_key.txt")
+POMTE_STATE = os.path.expanduser("~/.hermes/pomte/state.json")
+POMTE_BOOK = os.path.join(DATA, "pomte_book.jsonl")
 
 BOOKS = [
     ("neargrad", "Neargrad grid", "neargrad_state.json", "neargrad_trades.jsonl"),
@@ -35,7 +39,7 @@ LOTTERIES = [
     ("lottery_filtered_trades.jsonl", "Filtered >=40 SOL"),
 ]
 
-_cache = {"report": None, "ts": 0, "lottery": None, "lot_ts": 0, "units": None, "units_ts": 0}
+_cache: dict = {"report": None, "ts": 0, "lottery": None, "lot_ts": 0, "units": None, "units_ts": 0}
 
 
 def recovery(t):
@@ -182,6 +186,158 @@ def book_report(name, label, state_f, trades_f):
     return rep
 
 
+def _pomte_api(path, timeout=8):
+    k = open(POMTE_KEY).read().strip()
+    req = urllib.request.Request("https://pomte.app/api/public" + path)
+    req.add_header("x-api-key", k)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def pomte_report():
+    """Live Pomte arena book. Real API numbers only — never fabricated.
+    On arena failure the last cached snapshot is reused with a stale flag;
+    with no cache the error is surfaced in the UI instead of guessing."""
+    rep = {"name": "pomte", "label": "Pomte arena", "balance": None,
+           "deployed": 0.0, "equity": None, "start": None, "pnl_pct": None,
+           "realized": 0.0, "n_open": 0, "n_closed": 0, "win_pct": None,
+           "avg": None, "median": None, "best": None, "worst": None,
+           "open": [], "recent": None}
+    now = time.time()
+    cached = _cache.get("pomte")
+    pf = mint_map = None
+    if cached and now - _cache.get("pomte_ts", 0) < 60:
+        pf, mint_map = cached["pf"], cached.get("mint") or {}
+    else:
+        try:
+            pf = _pomte_api("/portfolio")
+            try:
+                dex = _pomte_api("/dex")
+                mint_map = {c.get("symbol"): c.get("mint")
+                            for c in (dex.get("coins") or []) if c.get("symbol")}
+            except Exception:
+                mint_map = {}
+            _cache["pomte"] = {"pf": pf, "mint": mint_map}
+            _cache["pomte_ts"] = now
+        except Exception as e:
+            rep["error"] = "pomte api: " + str(e)[:80]
+            if cached:
+                pf, mint_map = cached["pf"], cached.get("mint") or {}
+                rep["stale"] = True
+            else:
+                return rep
+    try:
+        # book log: entry cost basis + closed sells (rows the monitor wrote)
+        entries, sells = {}, []
+        try:
+            with open(POMTE_BOOK) as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    act, sym = row.get("action"), row.get("symbol")
+                    if act == "entry" and sym:
+                        entries[sym] = row
+                    elif act == "sell" and sym:
+                        sells.append(row)
+        except FileNotFoundError:
+            pass
+
+        cash = float(pf.get("cash") or 0)
+        posval = float(pf.get("positions_value") or 0)
+        equity = float(pf.get("equity") or 0)
+        start = float(pf.get("starting_balance") or 100000)
+        rep["balance"] = round(cash, 2)
+        rep["deployed"] = round(posval, 2)
+        rep["equity"] = round(equity, 2)
+        rep["start"] = start
+        rep["pnl_pct"] = round(equity / start * 100 - 100, 1) if start else None
+
+        def _age_h(iso):
+            try:
+                t = calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
+                return round(max(0.0, now - t) / 3600.0, 1)
+            except Exception:
+                return None
+
+        sold_by = {}
+        for s in sells:
+            sold_by.setdefault(s.get("symbol"), []).append(s)
+
+        # realized = FULL closes only; scale-out proceeds count as recovered cash
+        full_pnl, full_ret = [], []
+        for s in sells:
+            ent = entries.get(s.get("symbol")) or {}
+            received = float(s["notional"]) if s.get("notional") is not None else None
+            ent_cost = float(ent["notional"]) if ent.get("notional") is not None else None
+            full = (ent and s.get("qty") is not None and ent.get("qty") is not None
+                    and abs(float(s["qty"]) - float(ent["qty"])) / max(float(ent["qty"]), 1e-12) < 0.01)
+            if full and ent_cost is not None and received is not None:
+                full_pnl.append(round(received - ent_cost, 2))
+                if s.get("upnl_pct") is not None:
+                    full_ret.append(float(s["upnl_pct"]))
+        rep["realized"] = round(sum(full_pnl), 2)
+        rep["n_closed"] = len(full_pnl)
+        if full_ret:
+            rep["win_pct"] = round(100.0 * sum(1 for x in full_ret if x > 0) / len(full_ret), 1)
+            rep["avg"] = round(statistics.fmean(full_ret), 1)
+            rep["median"] = round(statistics.median(full_ret), 1)
+            rep["best"] = round(max(full_ret), 1)
+            rep["worst"] = round(min(full_ret), 1)
+
+        for h in (pf.get("holdings") or []):
+            sym = h.get("symbol") or "?"
+            ent = entries.get(sym) or {}
+            cost = float(h.get("market_value") or 0)
+            sold = sum(float(x["notional"]) for x in sold_by.get(sym, []) if x.get("notional") is not None)
+            rep["open"].append({
+                "sym": sym, "cost": round(cost, 2),
+                "age_h": _age_h(ent["ts"]) if ent.get("ts") else None,
+                "mint": mint_map.get(sym), "peak": None, "book": "Pomte arena",
+                "receipt": {
+                    "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None,
+                              "progress": None,
+                              "stake": float(ent["notional"]) if ent.get("notional") is not None else None,
+                              "total_cost": cost},
+                    "sells": [],
+                    "live": {"sold_usd": round(sold, 2), "levels_sold": [], "peak_mcap": None,
+                             "remaining": cost},
+                }})
+        rep["n_open"] = len(rep["open"])
+
+        recent = []
+        for s in sorted(sells, key=lambda r: str(r.get("ts") or ""), reverse=True)[:RECENT_CAP]:
+            sym = s.get("symbol") or "?"
+            ent = entries.get(sym) or {}
+            received = float(s["notional"]) if s.get("notional") is not None else None
+            ent_cost = float(ent["notional"]) if ent.get("notional") is not None else None
+            full = (ent and s.get("qty") is not None and ent.get("qty") is not None
+                    and abs(float(s["qty"]) - float(ent["qty"])) / max(float(ent["qty"]), 1e-12) < 0.01)
+            pnl = round(received - ent_cost, 2) if (full and ent_cost is not None and received is not None) else None
+            recent.append({
+                "sym": sym, "ret": s.get("upnl_pct"), "reason": s.get("reason"),
+                "ts": s.get("ts"), "mint": mint_map.get(sym),
+                "entry_mc": None, "exit_mc": None, "unit": "$", "age_min": None,
+                "receipt": {
+                    "entry": {"ts_iso": ent.get("ts"), "mcap_sol": None, "progress": None,
+                              "stake": ent_cost, "total_cost": ent_cost},
+                    "sells": [],
+                    "live": {"sold_usd": received or 0, "levels_sold": [], "peak_mcap": None},
+                    "final": {"reason": s.get("reason"), "ts_iso": s.get("ts"),
+                              "mcap_sol": None, "net": received},
+                    "totals": {"net_pnl": pnl, "pnl_pct": s.get("upnl_pct"),
+                               "total_cost": ent_cost, "net_received": received},
+                }})
+        rep["recent"] = recent
+    except Exception as e:
+        rep["error"] = ((rep["error"] + "; ") if rep.get("error") else "") + "parse: " + str(e)[:80]
+    return rep
+
+
 def lottery_stats():
     now = time.time()
     if _cache["lottery"] and now - _cache["lot_ts"] < 60:
@@ -248,6 +404,10 @@ def daemon_status():
 
 def build_report():
     books = [book_report(*b) for b in BOOKS]
+    try:
+        books.append(pomte_report())
+    except Exception:
+        pass
     recent_all = []
     for b in books:
         for t in (b.get("recent") or []):
@@ -256,7 +416,7 @@ def build_report():
     tot_eq = sum(b["equity"] or 0 for b in books)
     tot_cash = sum(b["balance"] or 0 for b in books)
     tot_dep = sum(b["deployed"] or 0 for b in books)
-    base = sum(STARTS.get(b[0], START) for b in BOOKS)
+    base = sum(b.get("start") or 0 for b in books if b.get("start"))
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "books": books,

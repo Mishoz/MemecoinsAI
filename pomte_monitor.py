@@ -97,6 +97,30 @@ def cycle():
     if cash < CASH_FLOOR:
         claim_topup(st)
 
+    # log entry cost basis for any holding we have never seen logged
+    logged = set()
+    try:
+        with open(BOOK_LOG) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if row.get("action") == "entry" and row.get("symbol"):
+                    logged.add(row["symbol"])
+    except FileNotFoundError:
+        pass
+    for sym, h in holdings.items():
+        if sym in logged:
+            continue
+        avg = float(h.get("avg_cost") or 0)
+        qty = float(h.get("qty") or 0)
+        if avg <= 0 or qty <= 0:
+            continue
+        log_row({"action": "entry", "symbol": sym, "qty": qty, "price": avg,
+                 "notional": round(avg * qty, 2),
+                 "note": "cost basis = arena avg_cost at first detection"})
+
     for sym, h in list(holdings.items()):
         mark = h.get("price") or 0
         avg = h.get("avg_cost") or 0
@@ -139,7 +163,7 @@ def cycle():
                          "notional": fill.get("notional") or notional, "upnl_pct": round(upnl_pct, 2),
                          "response": str(r)[:200]})
                 feed(f"Closed/scaled {sym}: {reason}. Fill at {fill.get('price')} for ${fill.get('notional')}.")
-                if reason.startswith("scale_out"):
+                if str(reason).startswith("scale_out"):
                     st.setdefault("scaled", {})[sym] = True
                 else:
                     peaks.pop(sym, None); st.get("scaled", {}).pop(sym, None); fm.pop(sym, None)
