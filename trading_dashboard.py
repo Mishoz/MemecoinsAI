@@ -640,6 +640,9 @@ def build_report():
         venue = kb["articles"].pop(0)
     if books and venue:
         books[0]["venue_article"] = venue
+    # Performance ranking: headline number per strategy, sorted most profitable first.
+    # Books rank by realized P&L $; research strategies by their best measured %;
+    # strategies with no fills yet go last. Every number is from the cited ledger.
     _LBL = {"Launch lottery (pump.fun, unfiltered)": "Launch lottery",
             "Filtered launch lottery (>= 40 SOL raised)": "Filtered lottery",
             "Neargrad grid v1": "Neargrad v1",
@@ -653,8 +656,31 @@ def build_report():
             "Hard-proof methodology": "Hard proof",
             "Strategy doctrine": "Doctrine",
             "Exploration pipeline": "Pipeline"}
-    kb["tabs"] = [{"key": "s%d" % i, "label": _LBL.get(a["name"], a["name"][:18])}
-                  for i, a in enumerate(kb["articles"])]
+    _PERF = {
+        "Launch lottery (pump.fun, unfiltered)": ("+$12.2M", 12200000),
+        "Filtered launch lottery (>= 40 SOL raised)": ("+$846K", 846000),
+        "Neargrad grid v1": ("+$1,448 realized", 1448),
+        "CEX momentum family (deprioritized)": ("up to +66.6%", 66.6),
+        "Friction backtest + cost model": ("EV +3.75%", 3.75),
+        "KOL-follow paper trader (Axiom)": ("+2.0% (n=23)", 2.0),
+        "Traction sim": ("-3.2%", -3.2),
+        "Neargrad v2 (entry >= 85%)": ("-84%", -84),
+        "Neargrad $100 + taxes variant": ("-94.4%", -94.4),
+        "Real-wallet execution rail": ("no fills yet (DRY)", None),
+        "Exploration pipeline": ("unmeasured", None),
+        "Hard-proof methodology": ("verification layer", None),
+        "Strategy doctrine": ("governance", None),
+    }
+    for a in kb["articles"]:
+        perf, sort = _PERF.get(a["name"], ("—", None))
+        a["perf"], a["sort"] = perf, sort
+    kb["articles"].sort(key=lambda a: (a["sort"] is None, -(a["sort"] or 0)))
+    kb["tabs"] = []
+    for i, a in enumerate(kb["articles"]):
+        lab = _LBL.get(a["name"], a["name"][:18])
+        if a["sort"] is not None:
+            lab = lab + " " + a["perf"]
+        kb["tabs"].append({"key": "s%d" % i, "label": lab})
 
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -993,6 +1019,26 @@ function articleCard(a){
  </div></div>`;
 }
 
+function perfCard(a){
+ const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
+ const perfCls=(a.sort==null)?"sub":(a.sort>0?"up":"dn");
+ const rows=(a.results||[]).map(p=>`<tr><td style="color:var(--dim);padding:2px 8px 2px 0">${p[0]}</td><td style="padding:2px 0"><b>${p[1]}</b></td></tr>`).join("");
+ const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
+ return `<div class="sec"><h2>${a.name} <span class="${stCls(a.status)}" style="font-size:11px;vertical-align:middle">[${a.status}]</span></h2>
+ <div class="card" style="padding:14px">
+  <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">
+   <div style="font-size:30px;font-weight:800" class="${perfCls}">${a.perf||"—"}</div>
+   <div class="sub">measured performance · ${a.kind||""}</div>
+  </div>
+  <p style="font-size:12.5px;margin:10px 0 0;line-height:1.5">${a.summary||""}</p>
+  <details style="margin-top:12px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How it works & full ledger ▾</summary>
+   <ol style="margin:8px 0 10px;padding-left:20px;font-size:12.5px;line-height:1.5">${how}</ol>
+   ${rows?`<table style="width:100%;font-size:12px"><tbody>${rows}</tbody></table>`:""}
+   <div class="sub" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div>
+  </details>
+ </div></div>`;
+}
+
 function renderSys(r){
  const t=r.totals;
  let h=`<div class="strip">
@@ -1019,7 +1065,7 @@ function render(r){
  const kb=r.knowledge||{};
  let view;
  if(bk)view=renderBook(bk);
- else{const ti=((kb.tabs||[]).findIndex(t=>t.key===activeTab));view=ti>=0?articleCard(kb.articles[ti]):renderSys(r);}
+ else{const ti=((kb.tabs||[]).findIndex(t=>t.key===activeTab));view=ti>=0?perfCard(kb.articles[ti]):renderSys(r);}
  $("view").innerHTML=view;
  document.querySelectorAll(".kl").forEach(el=>el.onclick=()=>{activeTab=el.dataset.t;localStorage.setItem("dashTab",activeTab);render(lastR);});
  // wire receipts
