@@ -218,6 +218,10 @@ def main():
                 elif age_min >= NG_MAX_AGE_MIN:
                     reason = "max_age"
                 if reason and mcap > 0:
+                    if reason == "graduated" and mcap <= 28.5:
+                        # post-migration the curve reads empty: 30^2/32.19 = 27.96 floor.
+                        # True graduation value = curve price at completion; use observed peak.
+                        mcap = max(mcap, p.get("peak_mcap", 0) or 0)
                     close_position(state, p, mcap, reason)
                     open_by_mint.pop(mint, None)
                     still_open.pop(mint, None)
