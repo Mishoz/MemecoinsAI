@@ -53,7 +53,7 @@ NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries blee
 NG_INFLOW_MIN = float(os.environ.get("NG_INFLOW_MIN", "0.005"))  # skip stalled entries
 _FLOW = {}  # mint -> [(ts, sol_raised)] rolling history
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))
-NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))
+NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
 
@@ -326,6 +326,9 @@ def main():
                 elif age_min >= NG_MAX_AGE_MIN:
                     reason = "max_age"
                 if reason and mcap > 0:
+                    if reason == "graduated" and mcap <= 28.5:
+                        # post-migration the curve reads empty: 30^2/32.19 = 27.96 floor
+                        mcap = max(mcap, p.get("peak_mcap", 0) or 0)
                     close_position(state, key, p, mcap, reason)
                     open_by_mint.pop(mint, None)
                     still_open.pop(mint, None)

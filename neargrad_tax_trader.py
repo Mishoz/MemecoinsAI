@@ -37,7 +37,7 @@ BUY_TAX = float(os.environ.get("NG_TAX_BUY", "0.01"))    # 1% tax on entry
 SELL_TAX = float(os.environ.get("NG_TAX_SELL", "0.01"))  # 1% tax on every sell
 NG_PROGRESS = float(os.environ.get("NG_PROGRESS", "0.80"))
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))    # entry sanity cap 6h
-NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))   # position life cap
+NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))   # position life cap
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))          # 2% haircut per sell
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
@@ -219,6 +219,9 @@ def main():
                 elif age_min >= NG_MAX_AGE_MIN:
                     reason = "max_age"
                 if reason and mcap > 0:
+                    if reason == "graduated" and mcap <= 28.5:
+                        # post-migration the curve reads empty: 30^2/32.19 = 27.96 floor
+                        mcap = max(mcap, p.get("peak_mcap", 0) or 0)
                     close_position(state, p, mcap, reason)
                     open_by_mint.pop(mint, None)
                     still_open.pop(mint, None)

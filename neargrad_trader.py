@@ -39,7 +39,7 @@ NG_PROG_MAX = float(os.environ.get("NG_PROG_MAX", "0.95"))  # 0.95+ entries: 33%
 NG_INFLOW_MIN = float(os.environ.get("NG_INFLOW_MIN", "0.005"))  # skip stalled entries: inflow < 0.5%/min of raised
 _FLOW = {}  # mint -> [(ts, sol_raised)] rolling history for the inflow filter
 NG_MAX_AGE_S = float(os.environ.get("NG_MAX_AGE_S", "21600"))   # entry sanity cap 6h
-NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "90"))  # position life cap
+NG_MAX_AGE_MIN = float(os.environ.get("NG_MAX_AGE_MIN", "45"))  # position life cap (grid_done p90=16min; 0/287 wins older than 45)
 SLIPPAGE = float(os.environ.get("NG_SLIPPAGE", "0.02"))         # 2% haircut per tranche
 TRANCHE_LEVELS = [1.10, 1.20, 1.30, 1.40, 1.50, 1.60]           # grid-sell ladder
 SCAN_CYCLE = int(os.environ.get("NG_SCAN_CYCLE", "30"))
