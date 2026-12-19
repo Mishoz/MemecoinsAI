@@ -10,14 +10,16 @@ Strategy logic (Pomte-native data only: /dex + /pumpfun):
              /dex): real_sol_reserves >= 15 and curve_progress >= 0.30, or a
              coin that graduated within the last 24h. High variance, small stake.
   traction — buy /dex coins with a confirmed momentum pulse: 8% <= change_1h
-             < 20% and volume_24h >= 100k and liquidity >= 10k and chg24 > 0
-             (pulse WITH the 24h trend, not a dead-cat bounce in a dump).
-  neargrad — grid on the two most liquid UPTREND /dex coins (chg24 > 0): buy
-             fixed dollars at each grid level below spot, sell each lot at the
-             level above it. Buy pullbacks in strength, never falling knives.
+             < 20% and volume_24h >= 100k and liquidity >= 10k and 0 < chg24
+             < 100 (pulse WITH the 24h trend, not a dead-cat bounce, and not
+             already a doubled blow-off top).
+  neargrad — grid on the two most liquid /dex coins in a healthy UPTREND band
+             (0 < chg24 < 100): buy fixed dollars at each grid level below
+             spot, sell each lot at the level above it. Buy pullbacks in
+             strength — never falling knives, never doubled tops.
   cex      — event-flow analogue: coins with extreme volume/liquidity ratio
              (volume_24h / liquidity >= 10) = fresh flow, ride with a tight
-             trail. Only UPTREND coins (chg24 > 0) — buy flow in strength.
+             trail. Only 0 < chg24 < 100 — flow in strength, not mid-crash.
 
 Exit discipline (every book — this is what makes the income stable):
   dead-cut   trend-conditional: UPTREND coin (chg24>0) price <= entry*0.75
@@ -413,10 +415,11 @@ def run():
 
     # ---- neargrad grid management (before entries, uses fresh state) ----
     # backtest: grid profits on ranging/up coins (CBUCKS +3%) but bleeds on dead
-    # trends (XMAS -42k, ALPHA -24k) — grid only on coins in an UPTREND (chg24>0):
-    # buy pullbacks in strength, never falling knives.
+    # trends (XMAS -42k, ALPHA -24k) AND on chasing doubled blow-off tops (THREE
+    # +154% bought near the peak). Grid only on coins in a healthy UPTREND band
+    # (0 < chg24 < 100): buy pullbacks in strength, never knives, never tops.
     liq = sorted([c for c in coins.values() if (c.get("liquidity") or 0) >= 20000
-                  and float(c.get("change_24h") or 0) > 0],
+                  and 0 < float(c.get("change_24h") or 0) < 100],
                  key=lambda c: -(c.get("liquidity") or 0))[:2]
     for c in liq:
         sym, px = c["symbol"], float(c["price"])
@@ -523,9 +526,10 @@ def run():
         # floors aligned with the lottery quality gate: weak-volume pulses
         # (SANTACLAWD 74k, ROBMAS) pump-and-dump; >=100k vol + >=10k liq filter
         # them (backtest vol>=100k pulses: +4h +81% win 60%).
-        # chg24>0: only pulse WITH the 24h trend, not a dead-cat bounce in a dump.
+        # chg24 in (0,100): buy WITH the 24h trend (not a dead-cat bounce in a
+        # dump) AND not already a doubled blow-off top (the easy money is gone).
         if 8 <= ch1 < 20 and vol >= 100000 and liq >= 10000 \
-                and float(c.get("change_24h") or 0) > 0:
+                and 0 < float(c.get("change_24h") or 0) < 100:
             px = float(c["price"])
             if buy(st, "traction", keys["traction"], sym, px, BOOKS["traction"]["stake"],
                    f"pulse_1h{ch1:.0f}%_vol{vol/1000:.0f}k"):
@@ -539,8 +543,8 @@ def run():
         liq = float(c.get("liquidity") or 0)
         # CLANKER (-69% crash) and SANTA passed vol/liq>=10 on thin, falling
         # pools — add the same floors the other books use: liquidity >= $10k
-        # and only UPTREND coins (chg24>0) — buy flow in strength, not mid-crash.
-        if liq >= 10000 and float(c.get("change_24h") or 0) > 0 \
+        # and chg24 in (0,100): UPTREND (not mid-crash) but not a doubled top.
+        if liq >= 10000 and 0 < float(c.get("change_24h") or 0) < 100 \
                 and vol / max(liq, 1) >= 10 and vol >= 100000:
             px = float(c["price"])
             if buy(st, "cex", keys["cex"], sym, px, BOOKS["cex"]["stake"],
