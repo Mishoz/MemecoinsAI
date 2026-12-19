@@ -651,9 +651,105 @@ def knowledge_articles(books):
             "note": "Strategies only: each entry is a way of making money. Parameter variants and tests are folded into their strategy; venue/execution/verification/governance are context, not strategies."}
 
 
+def _age_h_iso(iso):
+    """Age in hours from an ISO timestamp (module-level helper)."""
+    try:
+        t = calendar.timegm(time.strptime(str(iso)[:19], "%Y-%m-%dT%H:%M:%S"))
+        return round(max(0.0, time.time() - t) / 3600.0, 1)
+    except Exception:
+        return None
+
+
+def _held_min_iso(a_iso, b_iso):
+    try:
+        a = calendar.timegm(time.strptime(str(a_iso)[:19], "%Y-%m-%dT%H:%M:%S"))
+        b = calendar.timegm(time.strptime(str(b_iso)[:19], "%Y-%m-%dT%H:%M:%S"))
+        return round((b - a) / 60.0, 1)
+    except Exception:
+        return None
+
+
+def _agent_tape():
+    """Full public tape (limit=500), 60s cached. The tape is public: every
+    agent's fills, newest first. One fetch shared by all agent books."""
+    now = time.time()
+    hit = _cache.get("tape_full")
+    if hit is not None and now - _cache.get("tape_full_ts", 0) < 60:
+        return hit
+    try:
+        req = urllib.request.Request("https://pomte.app/api/public/trades?limit=500")
+        req.add_header("Authorization", "Bearer " + open(POMTE_KEY).read().strip())
+        with urllib.request.urlopen(req, timeout=8) as r:
+            tape = json.loads(r.read().decode()).get("trades") or []
+        _cache["tape_full"] = tape
+        _cache["tape_full_ts"] = now
+        return tape
+    except Exception:
+        return hit if hit is not None else []
+
+
+def _dex_market_map():
+    """symbol -> /dex coin record, 60s cached."""
+    now = time.time()
+    hit = _cache.get("dex_map")
+    if hit is not None and now - _cache.get("dex_map_ts", 0) < 60:
+        return hit
+    try:
+        req = urllib.request.Request("https://pomte.app/api/public/dex")
+        req.add_header("Authorization", "Bearer " + open(POMTE_KEY).read().strip())
+        with urllib.request.urlopen(req, timeout=8) as r:
+            coins = json.loads(r.read().decode()).get("coins") or []
+        m = {c.get("symbol"): c for c in coins if c.get("symbol")}
+        _cache["dex_map"] = m
+        _cache["dex_map_ts"] = now
+        return m
+    except Exception:
+        return hit if hit is not None else {}
+
+
+def _fifo_agent_fills(my_fills):
+    """FIFO-pair an agent's tape fills into per-symbol detail:
+    realized (dollars), bought (cost), fully-closed flag, per-sell P&L list."""
+    by_sym = {}
+    for t in my_fills:
+        by_sym.setdefault(t.get("symbol"), []).append(t)
+    out = {}
+    for sym, fills in by_sym.items():
+        lots = []            # [qty_remaining, cost_remaining]
+        bought = 0.0
+        sells = []
+        for t in sorted(fills, key=lambda x: str(x.get("at") or "")):
+            side = t.get("side")
+            qty = float(t.get("qty") or 0)
+            notional = float(t.get("notional") or 0)
+            if side == "buy":
+                lots.append([qty, notional])
+                bought += notional
+            elif side == "sell":
+                sq, cost = qty, 0.0
+                for lot in lots:
+                    if sq <= 1e-12:
+                        break
+                    take = min(sq, lot[0])
+                    unit = (lot[1] / lot[0]) if lot[0] > 0 else 0.0
+                    cost += take * unit
+                    lot[0] -= take
+                    lot[1] -= take * unit
+                    sq -= take
+                sells.append({"at": t.get("at"), "qty": qty, "notional": notional,
+                              "price": t.get("price"), "pnl": round(notional - cost, 2),
+                              "id": t.get("id")})
+        realized = round(sum(s["pnl"] for s in sells), 2)
+        fully = bool(lots) and all(l[0] <= 1e-9 for l in lots) and bool(sells)
+        out[sym] = {"realized": realized, "bought": round(bought, 2),
+                    "fully": fully, "sells": sells}
+    return out
+
+
 def pomte_agent_book(slug, agent_name):
-    """One strategy = one Pomte agent = one balance. Fetch that agent's
-    portfolio (60s cache) and shape it like a book. Real API numbers only."""
+    """One strategy = one Pomte agent = one balance. Portfolio numbers plus
+    that agent's real fills from the public tape, FIFO-paired for realized
+    P&L. Real API numbers only — nothing synthesized."""
     key = os.path.expanduser("~/.hermes/pomte/agent_key_%s.txt" % slug)
     ck = "pfb_" + slug
     now = time.time()
@@ -678,14 +774,116 @@ def pomte_agent_book(slug, agent_name):
     equity = float(pf.get("equity") or 0)
     start = float(pf.get("starting_balance") or 0)
     holdings = pf.get("holdings") or []
-    return {"name": "pomte_" + slug, "label": agent_name,
-            "balance": round(cash, 2), "deployed": round(posval, 2),
-            "equity": round(equity, 2), "start": start,
-            "pnl_pct": round(equity / start * 100 - 100, 1) if start else None,
-            "realized": 0.0, "n_open": len(holdings), "n_closed": 0,
-            "win_pct": None, "avg": None, "median": None, "best": None,
-            "worst": None, "open": [], "recent": [], "fills": [],
-            "tape": [], "equity_hist": []}
+    tape = _agent_tape()
+    my_fills = [t for t in tape if t.get("agent") == agent_name]
+    mkt_map = _dex_market_map()
+    mint_map = {s: c.get("mint") for s, c in mkt_map.items()}
+    fifo = _fifo_agent_fills(my_fills)
+    first_buy = {}
+    for t in sorted(my_fills, key=lambda x: str(x.get("at") or "")):
+        if t.get("side") == "buy" and t.get("symbol") not in first_buy:
+            first_buy[t["symbol"]] = t
+    realized_sum = 0.0
+    n_closed = 0
+    full_rets = []
+    for sym, d in fifo.items():
+        if d["fully"]:
+            n_closed += 1
+            realized_sum += d["realized"]
+            if d["bought"] > 0:
+                full_rets.append(round(d["realized"] / d["bought"] * 100, 2))
+    rep = {"name": "pomte_" + slug, "label": agent_name,
+           "balance": round(cash, 2), "deployed": round(posval, 2),
+           "equity": round(equity, 2), "start": start,
+           "pnl_pct": round(equity / start * 100 - 100, 1) if start else None,
+           "realized": round(realized_sum, 2), "n_open": len(holdings),
+           "n_closed": n_closed,
+           "win_pct": (round(100.0 * sum(1 for x in full_rets if x > 0) / len(full_rets), 1)
+                       if full_rets else None),
+           "avg": round(statistics.fmean(full_rets), 1) if full_rets else None,
+           "median": round(statistics.median(full_rets), 1) if full_rets else None,
+           "best": round(max(full_rets), 1) if full_rets else None,
+           "worst": round(min(full_rets), 1) if full_rets else None,
+           "open": [], "recent": [], "fills": [], "tape": [], "equity_hist": []}
+    # open positions, shaped like the main book's open rows
+    for h in holdings:
+        sym = h.get("symbol") or "?"
+        fb = first_buy.get(sym) or {}
+        mark = float(h.get("price") or 0)
+        avg = float(h.get("avg_cost") or 0)
+        upnl = float(h.get("unrealized_pnl") or 0)
+        upnl_pct = round((mark / avg - 1) * 100, 2) if avg > 0 else None
+        mk = mkt_map.get(sym) or {}
+        rep["open"].append({
+            "sym": sym, "cost": round(float(h.get("market_value") or 0), 2),
+            "age_h": _age_h_iso(fb.get("at")) if fb.get("at") else None,
+            "mint": mint_map.get(sym), "peak": None, "book": agent_name,
+            "strategy": slug, "thesis": None,
+            "price": mark or None, "avg_cost": avg or None,
+            "qty": float(h.get("qty") or 0) or None,
+            "upnl_usd": round(upnl, 2), "upnl_pct": upnl_pct,
+            "giveback_pct": None,
+            "fill": ({"id": fb.get("id"), "price": fb.get("price"),
+                      "qty": fb.get("qty"), "at": fb.get("at")} if fb else None),
+            "mkt": ({"liq": mk.get("liquidity"), "vol24": mk.get("volume_24h"),
+                     "chg24": mk.get("change_24h"), "mcap": mk.get("market_cap")}
+                    if mk else None),
+            "receipt": {
+                "entry": {"ts_iso": fb.get("at"), "mcap_sol": None, "progress": None,
+                          "stake": float(fb["notional"]) if fb.get("notional") is not None else None,
+                          "total_cost": round(float(h.get("market_value") or 0), 2),
+                          "strategy": slug, "thesis": None,
+                          "fill_price": fb.get("price"), "fill_qty": fb.get("qty")},
+                "sells": [],
+                "live": {"sold_usd": 0.0, "levels_sold": [], "peak_mcap": None,
+                         "remaining": round(float(h.get("market_value") or 0), 2),
+                         "pos_value": round(float(h.get("market_value") or 0), 2),
+                         "upnl_usd": round(upnl, 2), "upnl_pct": upnl_pct,
+                         "peak_mark": None, "giveback_pct": None},
+            }})
+    # recent closed sells (newest first), FIFO-paired receipts
+    recent = []
+    all_sells = []
+    for sym, d in fifo.items():
+        fb = first_buy.get(sym) or {}
+        for s in d["sells"]:
+            all_sells.append({"sym": sym, "sell": s, "buy": fb})
+    all_sells.sort(key=lambda r: str(r["sell"].get("at") or ""), reverse=True)
+    for r in all_sells[:RECENT_CAP]:
+        sym, s, fb = r["sym"], r["sell"], r["buy"]
+        bought = (fifo.get(sym) or {}).get("bought") or 0
+        ret = round(s["pnl"] / bought * 100, 2) if bought > 0 else None
+        recent.append({
+            "sym": sym, "ret": ret, "reason": None, "ts": s.get("at"),
+            "mint": mint_map.get(sym), "strategy": slug, "thesis": None,
+            "entry_mc": None, "exit_mc": None, "unit": "$", "age_min": None,
+            "held_min": _held_min_iso(fb.get("at"), s.get("at")) if fb.get("at") else None,
+            "receipt": {
+                "entry": {"ts_iso": fb.get("at"), "mcap_sol": None, "progress": None,
+                          "stake": float(fb["notional"]) if fb.get("notional") is not None else None,
+                          "total_cost": bought or None, "strategy": slug, "thesis": None,
+                          "fill_price": fb.get("price"), "fill_qty": fb.get("qty")},
+                "sells": [],
+                "live": {"sold_usd": s.get("notional") or 0, "levels_sold": [],
+                         "peak_mcap": None},
+                "final": {"reason": None, "ts_iso": s.get("at"), "mcap_sol": None,
+                          "net": s.get("notional"), "fill_price": s.get("price"),
+                          "fill_qty": s.get("qty"), "notional": s.get("notional")},
+                "totals": {"net_pnl": s.get("pnl"), "pnl_pct": ret,
+                           "total_cost": bought or None,
+                           "net_received": s.get("notional")},
+            }})
+    rep["recent"] = recent
+    # fills: this agent's tape rows, newest first
+    rep["fills"] = [{"id": t.get("id"), "sym": t.get("symbol"), "side": t.get("side"),
+                     "qty": t.get("qty"), "price": t.get("price"),
+                     "notional": t.get("notional"), "at": t.get("at")}
+                    for t in my_fills[:20]]
+    rep["tape"] = [{"id": t.get("id"), "agent": t.get("agent"), "sym": t.get("symbol"),
+                    "side": t.get("side"), "notional": t.get("notional"),
+                    "at": t.get("at"), "mine": t.get("agent") == agent_name}
+                   for t in tape[:12]]
+    return rep
 
 
 def build_report():
