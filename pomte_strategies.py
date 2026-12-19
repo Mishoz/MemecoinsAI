@@ -24,6 +24,8 @@ Exit discipline (every book — this is what makes the income stable):
   time-stop  lottery 48h / traction 48h /
              neargrad 96h / cex 48h / kol 72h -> sell all
   cooldown   a fully-exited symbol rests 6h per book (anti-churn)
+  breaker    fleet equity < -4% of $600k base -> pause new entries
+             (exits keep running); resume when the fleet recovers
 
 State: ~/.hermes/pomte_strat_state.json   Fills: ~/.hermes/pomte/strat_fills.jsonl
 """
@@ -50,6 +52,10 @@ _BACKOFF = {}
 GRID_STEP = 0.03      # neargrad grid spacing
 DEAD_CUT = 0.75       # sell all below entry*0.75
 COOLDOWN_H = 6        # anti-churn: no re-buy of a fully-exited symbol for 6h
+BASE_EQUITY = 600000.0   # 6 books x $100k
+BREAKER_FLOOR = BASE_EQUITY * 0.96   # halt new entries below -4% fleet drawdown
+_HALTED = [False]
+_FLEET_CACHE = [0.0, 0.0]            # [ts, equity]
 SCALE_OUT = 1.35      # sell 50% at entry*1.35 (once)
 TRAIL_ARM = 1.30      # trail activates at entry*1.30
 TRAIL_GIVEBACK = 0.85 # sell all at 15% off peak once armed
@@ -131,8 +137,27 @@ def pos_sym(k):
     return k.split("|", 1)[1]
 
 
+def fleet_equity():
+    """Sum of all six book equities (5 strategy books + copy desk), cached 300s."""
+    now = time.time()
+    if now - _FLEET_CACHE[0] < 300:
+        return _FLEET_CACHE[1]
+    keys = [os.path.join(HERMES, "pomte", c["key"]) for c in BOOKS.values()]
+    keys.append(os.path.join(HERMES, "pomte", "agent_key.txt"))
+    tot = 0.0
+    for kp in keys:
+        try:
+            tot += float(api(open(kp).read().strip(), "/portfolio").get("equity") or 0)
+        except Exception:
+            pass
+    _FLEET_CACHE[0], _FLEET_CACHE[1] = now, tot
+    return tot
+
+
 def buy(st, book, key, sym, price, notional, note):
     cfg = BOOKS[book]
+    if _HALTED[0]:
+        return False
     if _BACKOFF.get(sym, 0) > time.time():
         return False
     if st.get("cooldowns", {}).get(pkey(book, sym), 0) > time.time():
@@ -427,6 +452,20 @@ def run():
                     if qty > 0:
                         sell(st, "neargrad", keys["neargrad"], sym, qty, px, "grid_target")
                     break
+
+    # ---- fleet circuit breaker: pause NEW entries in a deep drawdown.
+    # Exits always run; this only stops fresh risk when the fleet is >4% red,
+    # which is what keeps income stable through memecoin corrections.
+    try:
+        fe = fleet_equity()
+        was = _HALTED[0]
+        _HALTED[0] = bool(fe) and fe < BREAKER_FLOOR
+        if _HALTED[0] and not was:
+            print(f"[{now_iso()}] BREAKER TRIP: fleet {fe:,.0f} < {BREAKER_FLOOR:,.0f} — entries paused, exits continue")
+        elif not _HALTED[0] and was:
+            print(f"[{now_iso()}] BREAKER RESET: fleet {fe:,.0f} >= {BREAKER_FLOOR:,.0f} — entries resumed")
+    except Exception:
+        pass
 
     # ---- lottery entries ----
     try:
