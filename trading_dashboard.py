@@ -1143,38 +1143,39 @@ function arenaHeader(ar,venue){
 }
 
 function tradesTables(opens,closed){
- let h=`<div class="sec"><h2>Open positions (${opens.length})</h2>`;
- if(!opens.length)h+=`<div class="pos empty"><div class="big">◔</div><div class="sub">No open positions — nothing deployed on the arena yet.</div></div>`;
- let oi=0;
- for(const o of opens){const i=oi++;
-  const lv=(o.receipt&&o.receipt.live)||{};
-  h+=`<div class="pos">
-  <div class="poshead"><a class="sym" href="https://dexscreener.com/solana/${o.mint||""}" target="_blank" rel="noopener">${o.sym} ↗</a><span class="chip">${o.age_h!=null?o.age_h+"h":"?"}</span>${pill(o.upnl_pct)}</div>
-  <div class="pnums">
-   <div class="pnum"><span>Value</span><b>${money(o.cost)}</b></div>
-   <div class="pnum"><span>P&amp;L</span><b class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</b></div>
-   <div class="pnum"><span>Peak</span><b>${px(o.peak)}</b></div>
-   <div class="pnum"><span>Sold</span><b>${money(lv.sold_usd||0)}</b></div>
-  </div>
-  <div class="posfoot"><span class="why">${(o.strategy||"—").replace(/</g,"&lt;")}</span><button class="obtn" data-o="${i}">Receipt ▸</button></div>
-  <div id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none">${rcptOpen(o,i)}</div></div>`;}
- h+=`</div>`;
- h+=`<div class="sec"><h2>Closed trades (${closed.length})</h2>`;
- if(!closed.length)h+=`<div class="pos empty"><div class="big">✓</div><div class="sub">No closed trades yet — realized P&amp;L appears when a position exits.</div></div>`;
- let ci=0;
- for(const x of closed){const i=ci++;
-  const tt=(x.receipt&&x.receipt.totals)||{};
-  const res=(tt.net_received!=null&&tt.total_cost!=null)?tt.net_received-tt.total_cost:null;
-  h+=`<div class="pos">
-  <div class="poshead"><a class="sym" href="https://dexscreener.com/solana/${x.mint||""}" target="_blank" rel="noopener">${x.sym} ↗</a><span class="chip">${x.reason||"exit"}${x.ts?" · "+String(x.ts).slice(0,10):""}</span><b class="${cls(x.ret)}">${x.ret!=null?sign(x.ret)+"%":"—"}</b></div>
-  <div class="pnums">
-   <div class="pnum"><span>Entry cost</span><b>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</b></div>
-   <div class="pnum"><span>Exit received</span><b>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</b></div>
-   <div class="pnum"><span>Result</span><b class="${cls(x.ret)}">${res!=null?(res>=0?"+$":"-$")+f2(Math.abs(res)):"—"}</b></div>
-  </div>
-  <div class="posfoot"><span></span><button class="rbtn" data-r="${i}">Receipt ▸</button></div>
-  <div id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none">${rcptHtml(x,i)}</div></div>`;}
- h+=`</div>`;
+ let h="";
+ if(opens.length){
+  h+=`<div class="sec"><h2>Open (${opens.length})</h2>`;
+  let oi=0;
+  for(const o of opens){const i=oi++;
+   const lv=(o.receipt&&o.receipt.live)||{};
+   h+=`<div class="pos">
+   <div class="poshead"><a class="sym" href="https://dexscreener.com/solana/${o.mint||""}" target="_blank" rel="noopener">${o.sym} ↗</a><span class="chip">${o.age_h!=null?o.age_h+"h":"?"}</span>${pill(o.upnl_pct)}<button class="obtn" data-o="${i}" style="margin-left:auto">Receipt</button></div>
+   <div class="pnums">
+    <div class="pnum"><span>Value</span><b>${money(o.cost)}</b></div>
+    <div class="pnum"><span>P&amp;L</span><b class="${cls(o.upnl_pct)}">${o.upnl_usd!=null?(o.upnl_usd>=0?"+$":"-$")+Math.abs(o.upnl_usd).toFixed(2):"—"}</b></div>
+    <div class="pnum"><span>Peak</span><b>${px(o.peak)}</b></div>
+    <div class="pnum"><span>Sold</span><b>${money(lv.sold_usd||0)}</b></div>
+   </div>
+   <div id="ro-${i}" data-key="o|${(o.mint||"")}|${(o.open_ts||"")}" style="display:none">${rcptOpen(o,i)}</div></div>`;}
+  h+=`</div>`;
+ }
+ if(closed.length){
+  h+=`<div class="sec"><h2>Closed (${closed.length})</h2>`;
+  let ci=0;
+  for(const x of closed){const i=ci++;
+   const tt=(x.receipt&&x.receipt.totals)||{};
+   const res=(tt.net_received!=null&&tt.total_cost!=null)?tt.net_received-tt.total_cost:null;
+   h+=`<div class="pos">
+   <div class="poshead"><a class="sym" href="https://dexscreener.com/solana/${x.mint||""}" target="_blank" rel="noopener">${x.sym} ↗</a><span class="chip">${x.ts?String(x.ts).slice(0,10):""}</span><b class="${cls(x.ret)}">${x.ret!=null?sign(x.ret)+"%":"—"}</b><button class="rbtn" data-r="${i}" style="margin-left:auto">Receipt</button></div>
+   <div class="pnums">
+    <div class="pnum"><span>Cost</span><b>${tt.total_cost!=null?"$"+f2(tt.total_cost):"—"}</b></div>
+    <div class="pnum"><span>Received</span><b>${tt.net_received!=null?"$"+f2(tt.net_received):"—"}</b></div>
+    <div class="pnum"><span>Result</span><b class="${cls(x.ret)}">${res!=null?(res>=0?"+$":"-$")+f2(Math.abs(res)):"—"}</b></div>
+   </div>
+   <div id="rc-${i}" data-key="${(x.mint||"")}|${(x.ts||"")}" style="display:none">${rcptHtml(x,i)}</div></div>`;}
+  h+=`</div>`;
+ }
  return h;
 }
 
@@ -1183,23 +1184,16 @@ function strategyView(a){
  const stCls=s=>/ACTIVE/.test(s)?"up":((/DRY|awaiting|ROADMAP/i.test(s))?"warn":"sub");
  const opens=a.trades_open||[],closed=a.trades_closed||[];
  const d=a.pomte||{},upnl=d.open_upnl||0,pb=a.pb||{};
- let h=`<div class="hero"><div class="hk">Pomte book — ${a.name} <span class="${stCls(a.status)}" style="font-size:10px">[${a.status}]</span></div>
+ let h=`<div class="hero"><div class="hk">Pomte book <span class="${stCls(a.status)}" style="font-size:11px">●</span></div>
  <div class="hv ${cls(pb.pnl_pct)}">${pb.equity!=null?money(pb.equity):"—"}</div>
- <div class="hs">${(pb.pnl_pct||0)>=0?"+":""}${(pb.pnl_pct||0).toFixed(2)}% vs $${(pb.start||0).toLocaleString()} start · ${money(pb.cash)} cash free · ${pb.n_open||0} open · ${pb.n_closed||0} closed</div></div>`;
- if(!opens.length&&!closed.length){
-  h+=`<div class="pos empty"><div class="big">◔</div><div class="sub">No trades on the Pomte arena yet — only arena trades count.</div></div>`;
-  return h+"</div>";
- }
+ <div class="hs">${(pb.pnl_pct||0)>=0?"+":""}${(pb.pnl_pct||0).toFixed(2)}% vs start · ${money(pb.cash)} cash</div></div>`;
  h+=`<div class="stats">
- <div class="stat"><div class="sk">Open uP&amp;L</div><div class="sv ${cls(upnl)}">${(upnl>=0?"+$":"-$")+Math.abs(upnl).toFixed(2)}</div><div class="ss">${d.open||0} open · not realized yet</div></div>
- <div class="stat"><div class="sk">Realized P&amp;L</div><div class="sv ${cls(d.realized||0)}">${(d.realized||0)>=0?"+$":"-$"}${Math.abs(d.realized||0).toFixed(2)}</div><div class="ss">${d.closed||0} closed · money actually made</div></div>
- <div class="stat"><div class="sk">Arena fills</div><div class="sv">${d.fills||0}</div><div class="ss">this strategy only</div></div>
- <div class="stat"><div class="sk">Win rate</div><div class="sv">${d.win_pct==null?"—":d.win_pct+"%"}</div><div class="ss">${d.closed||0} closes · ${(d.closed||0)?d.closed+" full closes":"no closes yet"}</div></div>
+ <div class="stat"><div class="sk">Open uP&amp;L</div><div class="sv ${cls(upnl)}">${(upnl>=0?"+$":"-$")+Math.abs(upnl).toFixed(2)}</div></div>
+ <div class="stat"><div class="sk">Realized</div><div class="sv ${cls(d.realized||0)}">${(d.realized||0)>=0?"+$":"-$"}${Math.abs(d.realized||0).toFixed(2)}</div></div>
+ <div class="stat"><div class="sk">Fills</div><div class="sv">${d.fills||0}</div></div>
+ <div class="stat"><div class="sk">Win rate</div><div class="sv">${d.win_pct==null?"—":d.win_pct+"%"}</div></div>
  </div>`;
  h+=tradesTables(opens,closed);
- const how=(a.how||[]).map(s=>`<li style="margin:3px 0">${s}</li>`).join("");
- h+=`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--teal);font-size:12px">How this strategy works ▾</summary>
-  <div class="card" style="padding:10px 14px;font-size:12px"><p style="margin:2px 0 6px">${a.summary||""}</p><ol style="margin:4px 0;padding-left:20px">${how}</ol><div class="sub" style="border-top:1px solid var(--line);padding-top:6px">Sources: ${(a.sources||[]).join(" · ")}</div></div></details>`;
  return h+"</div>";
 }
 
@@ -1223,7 +1217,7 @@ function render(r){
  const kb=r.knowledge||{};
  const arts=kb.articles||[];
  const ar=r.arena||{};
- $("meta").innerHTML=`updated ${r.ts} · book ${ar.equity!=null?"$"+Number(ar.equity).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}`;
+ $("meta").innerHTML=`${String(r.ts).slice(11,16)} · ${ar.equity!=null?"$"+Number(ar.equity).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}`;
  const tabs=kb.tabs||[];
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs.length?tabs[0].key:null;
  $("tabs").innerHTML=tabs.length>1?tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join(""):"";
@@ -1259,7 +1253,7 @@ function render(r){
    const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart(i);}
  });
- $("foot").textContent="MemecoinsAI custom dashboard · Pomte arena paper book (agent MemecoinsAI2) · fake money only · every number comes from real arena fills";
+ $("foot").textContent="MemecoinsAI · Pomte arena · paper money";
 }
 async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
 tick();setInterval(tick,20000);
