@@ -76,6 +76,7 @@ def now_iso():
 def api(key, path, body=None):
     req = urllib.request.Request(POMTE + path, method="POST" if body is not None else "GET")
     req.add_header("Authorization", "Bearer " + key)
+    req.add_header("x-api-key", key)
     req.add_header("content-type", "application/json")
     req.add_header("User-Agent", "Hermes/1.0")
     data = json.dumps(body).encode() if body is not None else None
@@ -184,11 +185,27 @@ def buy(st, book, key, sym, price, notional, note):
     fill = res.get("fill") or {}
     qty = fill.get("qty") or (notional / price)
     px = fill.get("price") or price
-    st["positions"][pkey(book, sym)] = {
-        "book": book, "qty": qty, "entry": px, "notional": notional,
-        "opened_at": now_iso(), "peak": px, "scaled_out": False, "note": note,
-        "grids": [],
-    }
+    pk = pkey(book, sym)
+    existing = st["positions"].get(pk)
+    if existing and existing.get("qty", 0) > 0:
+        # ACCUMULATE, don't overwrite. The neargrad grid buys up to 4 levels of
+        # the same symbol; a plain assign kept only the LAST lot in local state
+        # while Pomte held all of them, so grid-sells sold the last lot, popped
+        # the position, and orphaned the rest (59% of neargrad went unmanaged).
+        oq = existing.get("qty", 0)
+        oe = existing.get("entry", px)
+        tq = oq + qty
+        existing["qty"] = tq
+        existing["entry"] = (oq * oe + qty * px) / tq if tq > 0 else px
+        existing["notional"] = existing.get("notional", 0) + notional
+        existing["peak"] = max(existing.get("peak", px), px)
+        existing["note"] = note
+    else:
+        st["positions"][pk] = {
+            "book": book, "qty": qty, "entry": px, "notional": notional,
+            "opened_at": now_iso(), "peak": px, "scaled_out": False, "note": note,
+            "grids": [],
+        }
     log_fill(book, {"action": "buy", "symbol": sym, "qty": qty, "price": px,
                     "notional": notional, "note": note})
     print(f"[{now_iso()}] {book} BUY {sym} {notional:.0f} @ {px:.8g} ({note})")
