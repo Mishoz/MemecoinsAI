@@ -9,8 +9,8 @@ Strategy logic (Pomte-native data only: /dex + /pumpfun):
   lottery  — buy strong pump.fun launches once they are tradeable (listed on
              /dex): real_sol_reserves >= 15 and curve_progress >= 0.30, or a
              coin that graduated within the last 24h. High variance, small stake.
-  traction — buy /dex coins with a confirmed momentum pulse: change_1h >= 8%
-             and volume_24h >= 40k and liquidity >= 5k.
+  traction — buy /dex coins with a confirmed momentum pulse: 8% <= change_1h
+             < 20% and volume_24h >= 100k and liquidity >= 10k.
   neargrad — grid on the two most liquid /dex coins: buy fixed dollars at each
              grid level below spot, sell each lot at the level above it.
   cex      — event-flow analogue: coins with extreme volume/liquidity ratio
@@ -468,7 +468,10 @@ def run():
         liq = float(c.get("liquidity") or 0)
         # backtest: 8% pulses continue (+5.8%@4h, +9.7%@24h); >=20% blow-offs
         # mean-revert (-8.8%@24h) — cap the entry window.
-        if 8 <= ch1 < 20 and vol >= 40000 and liq >= 5000:
+        # floors aligned with the lottery quality gate: weak-volume pulses
+        # (SANTACLAWD 74k, ROBMAS) pump-and-dump; >=100k vol + >=10k liq filter
+        # them (backtest vol>=100k pulses: +4h +81% win 60%).
+        if 8 <= ch1 < 20 and vol >= 100000 and liq >= 10000:
             px = float(c["price"])
             if buy(st, "traction", keys["traction"], sym, px, BOOKS["traction"]["stake"],
                    f"pulse_1h{ch1:.0f}%_vol{vol/1000:.0f}k"):
