@@ -879,16 +879,19 @@ PAGE = """<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MemecoinsAI — Live Trading</title>
 <style>
-:root{--bg:#000000;--card:#101214;--line:#23262B;--ink:#E8EAED;--dim:#8B949E;
---teal:#2DD4BF;--up:#4ADE80;--dn:#F87171;--warn:#FBBF24}
+:root{--bg:#0A0E13;--card:#121821;--line:#243040;--ink:#E6EDF3;--dim:#8A97A8;
+--teal:#2DD4BF;--up:#34D399;--dn:#FB7185;--warn:#FBBF24}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);
+body{margin:0;color:var(--ink);
+background:radial-gradient(1100px 520px at 85% -10%,rgba(13,148,136,.13),transparent 60%),
+radial-gradient(900px 460px at 8% 115%,rgba(34,211,238,.07),transparent 55%),var(--bg);
+background-attachment:fixed;
 font:14px/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 -webkit-font-smoothing:antialiased}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;
 display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
 .logo{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#0D9488,#2DD4BF);
-display:flex;align-items:center;justify-content:center;color:#00110E;font-weight:800;font-size:13px}
+display:flex;align-items:center;justify-content:center;color:#03201B;font-weight:800;font-size:13px}
 h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px}
 h1 span{color:var(--teal)}
 #meta{margin-left:auto;color:var(--dim);font-size:12px;text-align:right}
@@ -897,7 +900,7 @@ main{padding:18px;max-width:1180px;margin:0 auto}
 .tab{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;
 cursor:pointer;font-size:13px;font-weight:600;color:var(--dim);user-select:none}
 .tab:hover{color:var(--ink)}
-.tab.active{border-color:var(--teal);color:var(--teal);background:#08110f}
+.tab.active{border-color:var(--teal);color:var(--teal);background:#0C1F1B}
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .tile .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:600}
@@ -908,14 +911,14 @@ cursor:pointer;font-size:13px;font-weight:600;color:var(--dim);user-select:none}
 .book h2{margin:0;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px;
 display:flex;justify-content:space-between;align-items:center}
 .pill{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px}
-.pill.up{background:#052E1B;color:var(--up)}.pill.dn{background:#3B0D0D;color:var(--dn)}
-.pill.flat{background:#1B1E23;color:var(--dim)}
+.pill.up{background:#0A2E20;color:var(--up)}.pill.dn{background:#331219;color:var(--dn)}
+.pill.flat{background:#202A36;color:var(--dim)}
 .eq{font-size:27px;font-weight:800;margin:8px 0 4px}
 .sub{color:var(--dim);font-size:12px}
-.bar{height:7px;border-radius:99px;background:#1B1E23;margin:10px 0 4px;overflow:hidden}
+.bar{height:7px;border-radius:99px;background:#202A36;margin:10px 0 4px;overflow:hidden}
 .bar>i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#0D9488,#2DD4BF)}
 .barlabel{color:var(--dim);font-size:11px;margin-bottom:8px}
-.kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #1B1E23;font-size:13px}
+.kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #202A36;font-size:13px}
 .kv:last-child{border-bottom:none}
 .kv .l{color:var(--dim)}
 .up{color:var(--up)}.dn{color:var(--dn)}.warn{color:var(--warn)}
@@ -924,14 +927,14 @@ display:flex;justify-content:space-between;align-items:center}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{color:var(--dim);text-align:left;font-weight:600;font-size:11px;text-transform:uppercase;
 letter-spacing:.5px;padding:6px;border-bottom:1px solid var(--line)}
-td{padding:7px 6px;border-bottom:1px solid #1B1E23}
+td{padding:7px 6px;border-bottom:1px solid #202A36}
 tr:last-child td{border-bottom:none}
 .foot{color:var(--dim);font-size:11px;margin:22px 0 10px;text-align:center}
 .err{color:var(--warn);font-size:11px;font-weight:600}
 .rbtn,.obtn{background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;
 cursor:pointer;font-size:11px;padding:2px 8px}
 /* 2026-12-19 mobile-first redesign */
-.hero{background:linear-gradient(160deg,#0c1513,#101214 55%);border:1px solid var(--line);
+.hero{background:linear-gradient(160deg,#0E211D,#121821 60%);border:1px solid var(--line);
 border-radius:18px;padding:18px 20px;margin:2px 0 12px;position:relative;overflow:hidden}
 .hero:before{content:"";position:absolute;top:0;left:0;right:0;height:2px;
 background:linear-gradient(90deg,#0D9488,#2DD4BF,transparent)}
@@ -947,10 +950,10 @@ background:linear-gradient(90deg,#0D9488,#2DD4BF,transparent)}
 .pos{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
 .poshead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .poshead .sym{color:var(--teal);font-weight:800;font-size:16px;text-decoration:none;letter-spacing:.2px}
-.chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#1B1E23;color:var(--dim)}
+.chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#202A36;color:var(--dim)}
 .pnums{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 4px}
 @media(min-width:700px){.pnums{grid-template-columns:repeat(4,1fr)}}
-.pnum{background:#0a0c0e;border:1px solid #1b1e23;border-radius:10px;padding:7px 10px}
+.pnum{background:#0D1219;border:1px solid #202A36;border-radius:10px;padding:7px 10px}
 .pnum span{display:block;color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px}
 .pnum b{font-size:14px;font-variant-numeric:tabular-nums}
 .posfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
@@ -958,7 +961,7 @@ background:linear-gradient(90deg,#0D9488,#2DD4BF,transparent)}
 .rc{border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
 .facts{display:grid;grid-template-columns:1fr;gap:6px;font-size:12.5px}
 @media(min-width:700px){.facts{grid-template-columns:1fr 1fr}}
-.fact{background:#0a0c0e;border:1px solid #1b1e23;border-radius:10px;padding:7px 10px}
+.fact{background:#0D1219;border:1px solid #202A36;border-radius:10px;padding:7px 10px}
 .fact>span{display:block;color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
 .empty{text-align:center;padding:30px 16px}
 .empty .big{font-size:26px;margin-bottom:6px;color:var(--dim)}
@@ -1020,7 +1023,7 @@ function drawChart(d,i,entryIso,exitIso){
  const area=PL+","+(H-PB)+" "+pts+" "+(W-PR)+","+(H-PB);
  let gl="";
  for(const f of [0.25,0.5,0.75]){const v=lo+(hi-lo)*f,y=Y(v);
-  gl+=`<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W-PR}" y2="${y.toFixed(1)}" stroke="#1B1E23"/><text x="${PL+3}" y="${(y-3).toFixed(1)}" fill="#8B949E" font-size="9">${fmtP(v)}</text>`;}
+  gl+=`<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W-PR}" y2="${y.toFixed(1)}" stroke="#202A36"/><text x="${PL+3}" y="${(y-3).toFixed(1)}" fill="#8A97A8" font-size="9">${fmtP(v)}</text>`;}
  const tl=s=>`${s.getUTCMonth()+1}/${s.getUTCDate()} ${String(s.getUTCHours()).padStart(2,"0")}h`;
  const t0=new Date(cs[0][0]*1000),t1=new Date(cs[cs.length-1][0]*1000);
  let marks="";
@@ -1031,8 +1034,8 @@ function drawChart(d,i,entryIso,exitIso){
   const x=PL+(W-PL-PR)*xf;
   const nd=new Date(ms);const hh=String(nd.getUTCHours()).padStart(2,"0")+":"+String(nd.getUTCMinutes()).padStart(2,"0");
   marks+=`<line x1="${x.toFixed(1)}" y1="${PT}" x2="${x.toFixed(1)}" y2="${H-PB}" stroke="${color}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${Math.min(x+4,W-96).toFixed(1)}" y="${PT+9}" fill="${color}" font-size="9.5" font-weight="700">${label} ${hh}</text>`;};
- try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#F87171");}catch(e){}
- return `<div style="background:#0a0c0e;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
+ try{mark(entryIso,"BUY","#2DD4BF");mark(exitIso,"EXIT","#FB7185");}catch(e){}
+ return `<div style="background:#0D1219;border:1px solid var(--line);border-radius:10px;padding:6px 8px">
  <div style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-size:11.5px;font-weight:600">${d.symbol||""} — ${(t1-t0)>=20*3600e3?"hourly price, last 48h":((t1-t0)>=2*3600e3?"hourly price":"1-minute price")} </span><span style="color:var(--dim);font-size:10px">${tl(t0)} → ${tl(t1)} UTC</span></div>
  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
  <defs><linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></linearGradient></defs>
@@ -1109,7 +1112,7 @@ function neargradView(a){
  let ch="",ci=0;
  for(const x of (ng.closed||[])){const i=ci++;x.strategy=x.strategy||a.name;const tt=(x.receipt&&x.receipt.totals)||{};const pnl=tt.net_pnl!=null?tt.net_pnl:null;
   ch+=`<tr><td>${dexLink(x.symbol,x.mint)}</td><td style="color:var(--dim);font-size:10.5px">${(x.entered_iso||"").replace("T"," ").slice(0,16)}</td><td>${mc(x.entry_mcap,"SOL")}</td><td>${x.entry_prog!=null?Math.round(x.entry_prog*100)+"%":"—"}</td><td>$${f2(x.stake)}</td><td>$${tt.net_received!=null?f2(tt.net_received):"—"}</td><td class="${cls(pnl)}"><b>${pnl!=null?(pnl>=0?"+$":"-$")+f2(Math.abs(pnl)):"—"}</b></td><td style="color:var(--dim)">${x.exit_reason||""}</td><td><button class="rbtn" data-r="${i}" style="background:none;border:1px solid var(--line);color:var(--teal);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 8px">Receipt ▸</button></td></tr>`;
-  ch+=`<tr id="rc-${i}" data-key="ng|${(x.mint||"")}|${(x.entered_iso||"")}" style="display:none"><td colspan="9" style="background:#0a0c0e;padding:0">${rcptHtml(x,i)}</td></tr>`;}
+  ch+=`<tr id="rc-${i}" data-key="ng|${(x.mint||"")}|${(x.entered_iso||"")}" style="display:none"><td colspan="9" style="background:#0D1219;padding:0">${rcptHtml(x,i)}</td></tr>`;}
  h+=`<div class="sec"><h2>Closed trades — its own paper ledger (last ${(ng.closed||[]).length} of ${ng.n_closed})</h2><div class="card" style="padding:8px 12px">
  <table><thead><tr><th>Token</th><th>Entered</th><th>Entry mcap</th><th>Progress</th><th>Stake</th><th>Exit received</th><th>P&L</th><th>Exit</th><th></th></tr></thead><tbody>${ch||'<tr><td>—</td></tr>'}</tbody></table></div></div>`;
  const opens=ng.open||[];
@@ -1272,15 +1275,15 @@ def render_proof():
     except Exception:
         rep = None
     h = ["<!doctype html><html><head><meta charset='utf-8'><title>PROOF — MemecoinsAI</title>",
-         "<style>body{background:#000;color:#E8EAED;font:14px/1.5 system-ui,sans-serif;margin:24px}",
+         "<style>body{background:#0A0E13;color:#E6EDF3;font:14px/1.5 system-ui,sans-serif;margin:24px}",
          "h1{font-size:20px}h1 span{color:#2DD4BF}",
-         ".sub{color:#8B949E;font-size:12px;margin:4px 0 16px}",
+         ".sub{color:#8A97A8;font-size:12px;margin:4px 0 16px}",
          "table{border-collapse:collapse;width:100%;font-size:12px}",
-         "th{color:#8B949E;text-align:left;border-bottom:1px solid #23262B;padding:6px}",
-         "td{border-bottom:1px solid #16181B;padding:6px}",
-         ".pass{color:#4ADE80;font-weight:700}.fail{color:#F87171;font-weight:700}",
+         "th{color:#8A97A8;text-align:left;border-bottom:1px solid #243040;padding:6px}",
+         "td{border-bottom:1px solid #1B2430;padding:6px}",
+         ".pass{color:#34D399;font-weight:700}.fail{color:#FB7185;font-weight:700}",
          "a{color:#2DD4BF;text-decoration:none}",
-         ".card{background:#101214;border:1px solid #23262B;border-radius:10px;padding:14px;margin-bottom:16px}</style></head><body>"]
+         ".card{background:#121821;border:1px solid #243040;border-radius:10px;padding:14px;margin-bottom:16px}</style></head><body>"]
     h.append("<h1>Memecoins<span>AI</span> — Independent PROOF</h1>")
     h.append("<div class='sub'><a href='/'>&larr; back to live dashboard</a></div>")
     if not rep:
