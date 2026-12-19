@@ -17,8 +17,7 @@ KEY_FILE = os.path.expanduser("~/.hermes/pomte/agent_key.txt")
 STATE_FILE = os.path.expanduser("~/.hermes/pomte/state.json")
 REPO = "/home/nikiy/Documents/AI WORK/Projects/MemecoinsAI"
 BOOK_LOG = os.path.join(REPO, "data", "pomte_book.jsonl")
-STRATEGY = ("deep-liquidity copy desk — deepest-liquidity arena coins, $1,000 "
-            "stakes, rule-based exits")
+STRATEGY = "Copy desk"
 
 SCALE_OUT_PCT = 35.0      # sell half at +35%
 TRAIL_GIVEBACK = 16.0     # sell all after 16% drop from peak
