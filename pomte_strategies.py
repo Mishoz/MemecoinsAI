@@ -48,6 +48,7 @@ CALLOUT_FILE = os.path.join(REPO_DIR, "data", "axiom_callouts.jsonl")
 _BACKOFF = {}
 GRID_STEP = 0.03      # neargrad grid spacing
 DEAD_CUT = 0.75       # sell all below entry*0.75
+COOLDOWN_H = 6        # anti-churn: no re-buy of a fully-exited symbol for 6h
 SCALE_OUT = 1.35      # sell 50% at entry*1.35 (once)
 TRAIL_ARM = 1.30      # trail activates at entry*1.30
 TRAIL_GIVEBACK = 0.85 # sell all at 15% off peak once armed
@@ -133,6 +134,8 @@ def buy(st, book, key, sym, price, notional, note):
     cfg = BOOKS[book]
     if _BACKOFF.get(sym, 0) > time.time():
         return False
+    if st.get("cooldowns", {}).get(pkey(book, sym), 0) > time.time():
+        return False
     if len(open_positions(st, book)) >= cfg["max_pos"]:
         return False
     if notional > notional_cap(key):
@@ -193,6 +196,9 @@ def sell(st, book, key, sym, qty, price, reason):
     pos["qty"] = pos.get("qty", 0) - qty
     if pos["qty"] <= max(1e-9, pos.get("notional", 0) / entry * 0.005):
         st["positions"].pop(pkey(book, sym), None)
+        # anti-churn: the CEX book dead-cut CLANKER and re-bought it 1s later on
+        # the same flow signal — a fully-exited symbol rests for COOLDOWN_H.
+        st.setdefault("cooldowns", {})[pkey(book, sym)] = time.time() + COOLDOWN_H * 3600
     return True
 
 
