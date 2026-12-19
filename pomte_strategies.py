@@ -452,7 +452,11 @@ def run():
             continue
         vol = float(c.get("volume_24h") or 0)
         liq = float(c.get("liquidity") or 0)
-        if liq > 0 and vol / liq >= 10 and vol >= 100000:
+        # CLANKER (-69% crash) and SANTA passed vol/liq>=10 on thin, falling
+        # pools — add the same floors the other books use: liquidity >= $10k
+        # and no dead trends (24h >= -15%).
+        if liq >= 10000 and float(c.get("change_24h") or 0) >= -15 \
+                and vol / max(liq, 1) >= 10 and vol >= 100000:
             px = float(c["price"])
             if buy(st, "cex", keys["cex"], sym, px, BOOKS["cex"]["stake"],
                    f"flow_vl{vol/liq:.0f}x"):
