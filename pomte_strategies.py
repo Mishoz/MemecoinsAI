@@ -38,9 +38,9 @@ REPO_DIR = "/home/nikiy/Documents/AI WORK/Projects/MemecoinsAI"
 
 BOOKS = {
     "lottery":  {"key": "agent_key_lottery.txt",  "stake": 1500, "max_pos": 3, "time_stop_h": 48},
-    "traction": {"key": "agent_key_traction.txt", "stake": 2000, "max_pos": 3, "time_stop_h": 72},
+    "traction": {"key": "agent_key_traction.txt", "stake": 2000, "max_pos": 3, "time_stop_h": 48},
     "neargrad": {"key": "agent_key_neargrad.txt", "stake": 2500, "max_pos": 8, "time_stop_h": 96},
-    "cex":      {"key": "agent_key_cex.txt",      "stake": 3000, "max_pos": 2, "time_stop_h": 72},
+    "cex":      {"key": "agent_key_cex.txt",      "stake": 3000, "max_pos": 2, "time_stop_h": 48},
     "kol":      {"key": "agent_key_kol.txt",      "stake": 3000, "max_pos": 3, "time_stop_h": 72},
 }
 KOL_POS_FILE = os.path.join(REPO_DIR, "data", "axiom_kol_positions.jsonl")
@@ -341,7 +341,10 @@ def run():
                 check_exits(st, book, key, sym, pos, px)
 
     # ---- neargrad grid management (before entries, uses fresh state) ----
-    liq = sorted([c for c in coins.values() if (c.get("liquidity") or 0) >= 20000],
+    # backtest: grid profits on ranging/up coins (CBUCKS +3%) but bleeds on dead
+    # trends (XMAS -42k, ALPHA -24k) — require 24h change >= -15% for grid coins.
+    liq = sorted([c for c in coins.values() if (c.get("liquidity") or 0) >= 20000
+                  and float(c.get("change_24h") or 0) >= -15],
                  key=lambda c: -(c.get("liquidity") or 0))[:2]
     for c in liq:
         sym, px = c["symbol"], float(c["price"])
@@ -429,7 +432,9 @@ def run():
         ch1 = float(c.get("change_1h") or 0)
         vol = float(c.get("volume_24h") or 0)
         liq = float(c.get("liquidity") or 0)
-        if ch1 >= 8 and vol >= 40000 and liq >= 5000:
+        # backtest: 8% pulses continue (+5.8%@4h, +9.7%@24h); >=20% blow-offs
+        # mean-revert (-8.8%@24h) — cap the entry window.
+        if 8 <= ch1 < 20 and vol >= 40000 and liq >= 5000:
             px = float(c["price"])
             if buy(st, "traction", keys["traction"], sym, px, BOOKS["traction"]["stake"],
                    f"pulse_1h{ch1:.0f}%_vol{vol/1000:.0f}k"):
