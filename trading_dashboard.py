@@ -294,8 +294,10 @@ def pomte_report():
             peaks_state = json.load(open(POMTE_STATE)).get("peaks") or {}
         except Exception:
             pass
-        # my arena fills, straight from the public trade tape
-        my_fills = [t for t in (tape or []) if t.get("agent") == POMTE_AGENT]
+        # my arena fills, straight from the public trade tape — the agent name
+        # comes from the portfolio response itself, never hardcoded
+        agent_name = (pf.get("agent") or {}).get("name") or POMTE_AGENT
+        my_fills = [t for t in (tape or []) if t.get("agent") == agent_name]
         fills_by_sym = {}
         for t in my_fills:
             fills_by_sym.setdefault(t.get("symbol"), []).append(t)
@@ -305,7 +307,7 @@ def pomte_report():
                         for t in my_fills[:20]]
         rep["tape"] = [{"id": t.get("id"), "agent": t.get("agent"), "sym": t.get("symbol"),
                         "side": t.get("side"), "notional": t.get("notional"),
-                        "at": t.get("at"), "mine": t.get("agent") == POMTE_AGENT}
+                        "at": t.get("at"), "mine": t.get("agent") == agent_name}
                        for t in (tape or [])[:12]]
 
         sold_by = {}
@@ -649,6 +651,43 @@ def knowledge_articles(books):
             "note": "Strategies only: each entry is a way of making money. Parameter variants and tests are folded into their strategy; venue/execution/verification/governance are context, not strategies."}
 
 
+def pomte_agent_book(slug, agent_name):
+    """One strategy = one Pomte agent = one balance. Fetch that agent's
+    portfolio (60s cache) and shape it like a book. Real API numbers only."""
+    key = os.path.expanduser("~/.hermes/pomte/agent_key_%s.txt" % slug)
+    ck = "pfb_" + slug
+    now = time.time()
+    hit = _cache.get(ck)
+    if hit and now - _cache.get(ck + "_ts", 0) < 60:
+        pf = hit
+    else:
+        try:
+            k = open(key).read().strip()
+            req = urllib.request.Request("https://pomte.app/api/public/portfolio")
+            req.add_header("Authorization", "Bearer " + k)
+            with urllib.request.urlopen(req, timeout=8) as r:
+                pf = json.loads(r.read().decode())
+            _cache[ck] = pf
+            _cache[ck + "_ts"] = now
+        except Exception:
+            return None
+    if not isinstance(pf, dict) or "equity" not in pf:
+        return None
+    cash = float(pf.get("cash") or 0)
+    posval = float(pf.get("positions_value") or 0)
+    equity = float(pf.get("equity") or 0)
+    start = float(pf.get("starting_balance") or 0)
+    holdings = pf.get("holdings") or []
+    return {"name": "pomte_" + slug, "label": agent_name,
+            "balance": round(cash, 2), "deployed": round(posval, 2),
+            "equity": round(equity, 2), "start": start,
+            "pnl_pct": round(equity / start * 100 - 100, 1) if start else None,
+            "realized": 0.0, "n_open": len(holdings), "n_closed": 0,
+            "win_pct": None, "avg": None, "median": None, "best": None,
+            "worst": None, "open": [], "recent": [], "fills": [],
+            "tape": [], "equity_hist": []}
+
+
 def build_report():
     # User decision 2026-12-18: the dashboard shows the Pomte arena book only.
     # The neargrad builders (BOOKS / book_report) stay in the code so the tabs
@@ -658,6 +697,15 @@ def build_report():
         books.append(pomte_report())
     except Exception:
         pass
+    # One agent per strategy: every strategy owns its own Pomte balance.
+    for _slug, _aname in (("lottery", "MemecoinsLottery"),
+                          ("neargrad", "MemecoinsNeargrad"),
+                          ("kol", "MemecoinsKOL"),
+                          ("traction", "MemecoinsTraction"),
+                          ("cex", "MemecoinsCEX")):
+        _b = pomte_agent_book(_slug, _aname)
+        if _b:
+            books.append(_b)
     recent_all = []
     for b in books:
         for t in (b.get("recent") or []):
@@ -735,16 +783,27 @@ def build_report():
         a["_na"] = _norm(a["name"])
         a["trades_open"] = [o for o in arena.get("open", []) if _mine(o)]
         a["trades_closed"] = [x for x in arena.get("recent", []) if _mine(x)]
-    # 2026-12-18: Pomte is the ONLY book (user rule). The dashboard shows the
-    # live arena agent's own trades and book — strategies without arena trades
-    # render nothing. No other book (neargrad etc.) is displayed or traded.
+    # 2026-12-19: one Pomte agent per strategy — every strategy shows its OWN
+    # balance. Strategies with no trades yet show their balance and no trade
+    # cards (empty state renders nothing, never a placeholder).
+    _SLUG = {"launchlottery": "lottery", "neargradgrid": "neargrad",
+             "kolfollow": "kol", "traction": "traction", "cexmomentum": "cex"}
     for a in kb["articles"]:
-        if _norm(a["name"]) == "copydesk":
+        na = _norm(a["name"])
+        if na == "copydesk":
             a["pb"] = {"equity": arena.get("equity"), "cash": arena.get("balance"),
                        "deployed": arena.get("deployed"), "realized": arena.get("realized"),
                        "start": arena.get("start"), "pnl_pct": arena.get("pnl_pct"),
                        "n_open": arena.get("n_open"), "n_closed": arena.get("n_closed"),
                        "fills": len(arena.get("fills") or [])}
+        elif na in _SLUG:
+            b = next((b for b in books if b.get("name") == "pomte_" + _SLUG[na]), None)
+            if b:
+                a["pb"] = {"equity": b["equity"], "cash": b["balance"],
+                           "deployed": b["deployed"], "realized": b["realized"],
+                           "start": b["start"], "pnl_pct": b["pnl_pct"],
+                           "n_open": b["n_open"], "n_closed": b["n_closed"],
+                           "fills": len(b.get("fills") or [])}
     keep = [a for a in kb["articles"] if a.get("pb")]
     kb["articles"] = keep
     kb["tabs"] = []
@@ -1179,7 +1238,8 @@ function render(r){
  const kb=r.knowledge||{};
  const arts=kb.articles||[];
  const ar=r.arena||{};
- $("meta").innerHTML=`${String(r.ts).slice(11,16)} · ${ar.equity!=null?"$"+Number(ar.equity).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}`;
+ const tot=r.totals||{};
+ $("meta").innerHTML=`${String(r.ts).slice(11,16)} · ${tot.equity!=null?"$"+Number(tot.equity).toLocaleString(undefined,{maximumFractionDigits:0}):"—"}`;
  const tabs=kb.tabs||[];
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs.length?tabs[0].key:null;
  $("tabs").innerHTML=tabs.length>1?tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join(""):"";
