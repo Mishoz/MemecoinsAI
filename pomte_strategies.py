@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """pomte_strategies.py — run the memecoin strategies on their Pomte books.
 
-One daemon, four books (lottery / traction / neargrad / cex), each with its own
-agent key = its own book. Fills go through POST /api/public/trade (exact mid,
+One daemon, five books (lottery / traction / neargrad / cex / kol), each with
+its own agent key = its own book. Fills go through POST /api/public/trade (exact mid,
 zero fees), so every number on the dashboard is a real platform fill.
 
 Strategy logic (Pomte-native data only: /dex + /pumpfun):
@@ -21,8 +21,9 @@ Exit discipline (every book — this is what makes the income stable):
   scale-out  price >= entry * 1.35 (once)     -> sell 50%
   trail      peak >= entry * 1.30 and
              price <= peak * 0.85             -> sell all
-  time-stop  lottery 48h / traction 72h /
-             neargrad 96h / cex 72h           -> sell all
+  time-stop  lottery 48h / traction 48h /
+             neargrad 96h / cex 48h / kol 72h -> sell all
+  cooldown   a fully-exited symbol rests 6h per book (anti-churn)
 
 State: ~/.hermes/pomte_strat_state.json   Fills: ~/.hermes/pomte/strat_fills.jsonl
 """
@@ -182,9 +183,36 @@ def sell(st, book, key, sym, qty, price, reason):
     try:
         res = trade(key, sym, "sell", qty=qty)
     except urllib.error.HTTPError as e:
-        log_fill(book, {"action": "sell_reject", "symbol": sym, "qty": qty,
-                        "reason": reason, "error": str(e)[:120]})
-        return False
+        # 422 = qty exceeds holdings (state drift after partial fills / a lot
+        # already closed). Clamp to the platform's real holding and retry once
+        # so exits always execute instead of leaking into sell_reject noise.
+        if e.code == 422:
+            try:
+                pf = api(key, "/portfolio")
+                held = 0.0
+                for h in pf.get("holdings", []):
+                    if (h.get("symbol") or "").upper() == sym.upper():
+                        held = float(h.get("qty") or 0)
+                if held <= 0:
+                    st["positions"].pop(pkey(book, sym), None)
+                    log_fill(book, {"action": "sell_reject", "symbol": sym, "qty": qty,
+                                    "reason": reason, "error": "no holdings; state synced"})
+                    return False
+                if held < qty:
+                    qty = held * 0.999
+                    res = trade(key, sym, "sell", qty=qty)
+                else:
+                    log_fill(book, {"action": "sell_reject", "symbol": sym, "qty": qty,
+                                    "reason": reason, "error": str(e)[:120]})
+                    return False
+            except Exception as e2:
+                log_fill(book, {"action": "sell_reject", "symbol": sym, "qty": qty,
+                                "reason": reason, "error": str(e2)[:120]})
+                return False
+        else:
+            log_fill(book, {"action": "sell_reject", "symbol": sym, "qty": qty,
+                            "reason": reason, "error": str(e)[:120]})
+            return False
     fill = res.get("fill") or {}
     px = fill.get("price") or price
     pos = st["positions"].get(pkey(book, sym), {})
