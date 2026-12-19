@@ -773,38 +773,24 @@ def build_report():
         a["_na"] = _norm(a["name"])
         a["trades_open"] = [o for o in arena.get("open", []) if _mine(o)]
         a["trades_closed"] = [x for x in arena.get("recent", []) if _mine(x)]
-    # neargrad v2: its own paper ledger — the only book displayed
-    ng = {"balance": 0.0, "open": [], "closed": [], "realized": 0.0,
-          "n_closed": 0, "wins": 0, "day_pnl": 0.0}
-    try:
-        st = json.load(open(os.path.join(DATA, "neargrad_v2_state.json")))
-        ng["balance"] = st.get("balance", 0.0)
-        ng["open"] = st.get("open", [])
-        ng["day_pnl"] = float(st.get("day_pnl", 0.0) or 0.0)
-    except Exception:
-        pass
-    rows = []
-    try:
-        rows = [json.loads(l) for l in
-                open(os.path.join(DATA, "neargrad_v2_trades.jsonl")) if l.strip()]
-    except Exception:
-        pass
-    ng["n_closed"] = len(rows)
-
-    def _npnl(r):
-        return float(((r.get("receipt") or {}).get("totals") or {})
-                     .get("net_pnl", 0.0) or 0.0)
-
-    ng["realized"] = round(sum(_npnl(r) for r in rows), 2)
-    ng["wins"] = sum(1 for r in rows if _npnl(r) > 0)
-    rows.sort(key=lambda r: r.get("entered_ts") or 0, reverse=True)
-    ng["closed"] = rows[:40]
+    # 2026-12-18: Pomte is the ONLY book (user rule). The dashboard shows the
+    # live arena agent's own trades and book — strategies without arena trades
+    # render nothing. No other book (neargrad etc.) is displayed or traded.
     for a in kb["articles"]:
-        if a["name"].startswith("Neargrad v2"):
-            a["ng"] = ng
-    keep = [a for a in kb["articles"] if a["name"].startswith("Neargrad v2")]
+        if _norm(a["name"]) == "deepliquiditycopydesk":
+            a["pb"] = {"equity": arena.get("equity"), "cash": arena.get("balance"),
+                       "deployed": arena.get("deployed"), "realized": arena.get("realized"),
+                       "start": arena.get("start"), "pnl_pct": arena.get("pnl_pct"),
+                       "n_open": arena.get("n_open"), "n_closed": arena.get("n_closed"),
+                       "fills": len(arena.get("fills") or [])}
+    keep = [a for a in kb["articles"] if a.get("pb")]
     kb["articles"] = keep
-    kb["tabs"] = [{"key": "s%d" % i, "label": "Neargrad v2"} for i in range(len(keep))]
+    kb["tabs"] = []
+    for i, a in enumerate(keep):
+        lab = _LBL.get(a["name"], a["name"][:18])
+        if a.get("on_pomte") and a.get("perf"):
+            lab = lab + " " + a["perf"]
+        kb["tabs"].append({"key": "s%d" % i, "label": lab})
 
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1149,10 +1135,11 @@ function strategyView(a){
   h+=`<div class="card" style="padding:14px"><div style="font-size:15px" class="sub">No trades on the Pomte arena yet.</div><div class="sub" style="margin-top:6px">Nothing to show — only arena trades count. This tab fills with its own trades as soon as the strategy trades on the platform.</div></div></div>`;
   return h;
  }
- const d=a.pomte||{},upnl=d.open_upnl||0;
+ const d=a.pomte||{},upnl=d.open_upnl||0,pb=a.pb||{};
  h+=`<div class="strip">
- <div class="tile"><div class="k">Realized P&L — Pomte arena</div><div class="v ${cls(a.sort)}">${a.perf}</div><div class="sub">${d.closed||0} closed · money actually made on the platform</div></div>
- <div class="tile"><div class="k">Open positions</div><div class="v">${d.open||0}</div><div class="sub">open uP&L ${(upnl>=0?"+":"-")+"$"+Math.abs(upnl).toFixed(2)}</div></div>
+ <div class="tile"><div class="k">Book equity — Pomte</div><div class="v ${cls(pb.pnl_pct)}">${pb.equity!=null?money(pb.equity):"—"}</div><div class="sub">${(pb.pnl_pct||0)>=0?"+":""}${(pb.pnl_pct||0).toFixed(2)}% vs $${(pb.start||0).toLocaleString()} start · cash ${(pb.cash!=null?money(pb.cash):"—")} free</div></div>
+ <div class="tile"><div class="k">Open positions</div><div class="v">${d.open||0}</div><div class="sub">open uP&L ${(upnl>=0?"+":"-")+"$"+Math.abs(upnl).toFixed(2)} · not realized yet</div></div>
+ <div class="tile"><div class="k">Realized P&L</div><div class="v ${cls(d.realized||0)}">${(d.realized||0)>=0?"+$":"-$"}${Math.abs(d.realized||0).toFixed(2)}</div><div class="sub">${d.closed||0} closed · money actually made</div></div>
  <div class="tile"><div class="k">Arena fills</div><div class="v">${d.fills||0}</div><div class="sub">this strategy's fills only</div></div>
  </div>`;
  h+=tradesTables(opens,closed);
@@ -1181,11 +1168,11 @@ function render(r){
  lastR=r;
  const kb=r.knowledge||{};
  const arts=kb.articles||[];
- const ng0=arts.length&&arts[0].ng?arts[0].ng:null;
- $("meta").innerHTML=`updated ${r.ts}${ng0?` · neargrad v2 book $${(ng0.balance||0).toFixed(2)} · realized ${(ng0.realized||0)>=0?"+$":"-$"}${Math.abs(ng0.realized||0).toFixed(2)}`:""} · refreshes every 20s`;
+ const ar=r.arena||{};
+ $("meta").innerHTML=`updated ${r.ts} · pomte book ${ar.equity!=null?"$"+Number(ar.equity).toLocaleString(undefined,{maximumFractionDigits:0}):"—"} · realized ${(ar.realized||0)>=0?"+$":"-$"}${Math.abs(ar.realized||0).toFixed(2)} · refreshes every 20s`;
  const tabs=kb.tabs||[];
  if(!activeTab||!tabs.some(t=>t.key===activeTab))activeTab=tabs.length?tabs[0].key:null;
- $("tabs").innerHTML=tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join("");
+ $("tabs").innerHTML=tabs.length>1?tabs.map(t=>`<div class="tab${t.key===activeTab?" active":""}" data-k="${t.key}">${t.label}</div>`).join(""):"";
  document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{activeTab=el.dataset.k;localStorage.setItem("dashTab",activeTab);render(lastR);});
  const ti=tabs.findIndex(t=>t.key===activeTab);
  let view=ti>=0?strategyView(kb.articles[ti]):renderSys(r);
@@ -1218,7 +1205,7 @@ function render(r){
    const i=row.id.slice(3);const b=document.querySelector(".rbtn[data-r='"+i+"']");
    if(b)b.textContent="Receipt ▾";loadChart(i);}
  });
- $("foot").textContent="MemecoinsAI custom dashboard · neargrad v2 paper book · fake money only · every number comes from the trade ledger";
+ $("foot").textContent="MemecoinsAI custom dashboard · Pomte arena paper book (agent MemecoinsAI2) · fake money only · every number comes from real arena fills";
 }
 async function tick(){try{const r=await fetch("/api/report");render(await r.json())}catch(e){$("meta").textContent="fetch error"}}
 tick();setInterval(tick,20000);
