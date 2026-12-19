@@ -1002,6 +1002,27 @@ def build_report():
                            "start": b["start"], "pnl_pct": b["pnl_pct"],
                            "n_open": b["n_open"], "n_closed": b["n_closed"],
                            "fills": len(b.get("fills") or [])}
+                # the strategy's stats + trade tables come from its OWN agent
+                # book — never from the copy desk's rows.
+                upnl_open = round(sum(float(o.get("upnl_usd") or 0)
+                                      for o in b.get("open") or []), 2)
+                a["on_pomte"] = True
+                a["pomte"] = {"open_upnl": upnl_open, "realized": b.get("realized"),
+                              "fills": len(b.get("fills") or []),
+                              "win_pct": b.get("win_pct"),
+                              "closed": b.get("n_closed"), "open": b.get("n_open")}
+                a["trades_open"] = b.get("open") or []
+                a["trades_closed"] = b.get("recent") or []
+                if b.get("fills") or b.get("open"):
+                    a["perf"] = _money(b.get("realized") or 0)
+                    a["sort"] = b.get("realized") or 0
+                    a["results"] = [["Realized P&L on Pomte", a["perf"]],
+                                    ["Full closes", str(b.get("n_closed") or 0)],
+                                    ["Open positions", str(b.get("n_open") or 0)],
+                                    ["Open uP&L (not realized yet)", _money(upnl_open)],
+                                    ["Arena fills", str(len(b.get("fills") or []))]]
+    kb["articles"].sort(key=lambda a: (0 if a.get("on_pomte") else 1,
+                                       -(a.get("sort") or 0), a["name"]))
     keep = [a for a in kb["articles"] if a.get("pb")]
     kb["articles"] = keep
     kb["tabs"] = []
