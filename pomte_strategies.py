@@ -409,12 +409,16 @@ def run():
         grad = l.get("graduated_at")
         strong = real_sol >= 15 and curve >= 0.30
         fresh_grad = bool(grad) and age_hours(grad) <= 24
-        if strong or fresh_grad:
+        # quality gate: real pool + real flow. A $1.3k-liquidity graduation is
+        # a micro-rug (SANTARALLY -94.7%); a $35k pool carried SANTAMUS +1070%.
+        c = coins[sym]
+        liq = float(c.get("liquidity") or 0)
+        vol = float(c.get("volume_24h") or 0)
+        if (strong or fresh_grad) and liq >= 10000 and vol >= 50000:
             seen.add(sym)
-            px = float(coins[sym]["price"])
-            if buy(st, "lottery", keys["lottery"], sym, px, BOOKS["lottery"]["stake"],
-                   f"launch_rs{real_sol:.0f}_curve{curve:.2f}"):
-                pass
+            px = float(c["price"])
+            buy(st, "lottery", keys["lottery"], sym, px, BOOKS["lottery"]["stake"],
+                f"launch_rs{real_sol:.0f}_liq{liq/1000:.0f}k")
     st["seen_launches"] = list(seen)[-400:]
 
     # ---- traction entries ----
