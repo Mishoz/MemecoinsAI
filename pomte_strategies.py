@@ -10,14 +10,20 @@ Strategy logic (Pomte-native data only: /dex + /pumpfun):
              /dex): real_sol_reserves >= 15 and curve_progress >= 0.30, or a
              coin that graduated within the last 24h. High variance, small stake.
   traction — buy /dex coins with a confirmed momentum pulse: 8% <= change_1h
-             < 20% and volume_24h >= 100k and liquidity >= 10k.
-  neargrad — grid on the two most liquid /dex coins: buy fixed dollars at each
-             grid level below spot, sell each lot at the level above it.
+             < 20% and volume_24h >= 100k and liquidity >= 10k and chg24 > 0
+             (pulse WITH the 24h trend, not a dead-cat bounce in a dump).
+  neargrad — grid on the two most liquid UPTREND /dex coins (chg24 > 0): buy
+             fixed dollars at each grid level below spot, sell each lot at the
+             level above it. Buy pullbacks in strength, never falling knives.
   cex      — event-flow analogue: coins with extreme volume/liquidity ratio
-             (volume_24h / liquidity >= 10) = fresh flow, ride with a tight trail.
+             (volume_24h / liquidity >= 10) = fresh flow, ride with a tight
+             trail. Only UPTREND coins (chg24 > 0) — buy flow in strength.
 
 Exit discipline (every book — this is what makes the income stable):
-  dead-cut   price <= entry * 0.75            -> sell all
+  dead-cut   trend-conditional: UPTREND coin (chg24>0) price <= entry*0.75
+             -> sell all (a blow-off keeps falling, 0% recover); DOWNTREND coin
+             price <= entry*0.60 -> sell all (capitulation bounces more often,
+             32% recover, so it gets a wider -40% backstop)
   scale-out  price >= entry * 1.35 (once)     -> sell 50%
   trail      peak >= entry * 1.30 and
              price <= peak * 0.85             -> sell all
@@ -255,15 +261,20 @@ def sell(st, book, key, sym, qty, price, reason):
     return True
 
 
-def check_exits(st, book, key, sym, pos, price):
+def check_exits(st, book, key, sym, pos, price, chg24=0.0):
     entry, qty = pos["entry"], pos.get("qty", 0)
     if qty <= 0:
         st["positions"].pop(pkey(book, sym), None)
         return
     pos["peak"] = max(pos.get("peak", entry), price)
     peak = pos["peak"]
-    # dead cut
-    if price <= entry * DEAD_CUT:
+    # dead cut — trend-conditional. Measured on real candles: a coin in an
+    # UPTREND that drops -25% is a blow-off and keeps falling (0% recover by
+    # +12h, avg -20.9%); a coin in a DOWNTREND that drops -25% is capitulation
+    # and bounces more often (32% recover, avg +7.5%). So cut uptrend blow-offs
+    # at -25%, but give downtrend coins a -40% backstop (room to bounce).
+    cut = DEAD_CUT if chg24 > 0 else 0.60
+    if price <= entry * cut:
         sell(st, book, key, sym, qty, price, "dead_cut")
         return
     # scale out once
@@ -397,13 +408,15 @@ def run():
                 except Exception:
                     pass
             if px:
-                check_exits(st, book, key, sym, pos, px)
+                check_exits(st, book, key, sym, pos, px,
+                            float((coins.get(sym) or {}).get("change_24h") or 0))
 
     # ---- neargrad grid management (before entries, uses fresh state) ----
     # backtest: grid profits on ranging/up coins (CBUCKS +3%) but bleeds on dead
-    # trends (XMAS -42k, ALPHA -24k) — require 24h change >= -15% for grid coins.
+    # trends (XMAS -42k, ALPHA -24k) — grid only on coins in an UPTREND (chg24>0):
+    # buy pullbacks in strength, never falling knives.
     liq = sorted([c for c in coins.values() if (c.get("liquidity") or 0) >= 20000
-                  and float(c.get("change_24h") or 0) >= -15],
+                  and float(c.get("change_24h") or 0) > 0],
                  key=lambda c: -(c.get("liquidity") or 0))[:2]
     for c in liq:
         sym, px = c["symbol"], float(c["price"])
@@ -510,7 +523,9 @@ def run():
         # floors aligned with the lottery quality gate: weak-volume pulses
         # (SANTACLAWD 74k, ROBMAS) pump-and-dump; >=100k vol + >=10k liq filter
         # them (backtest vol>=100k pulses: +4h +81% win 60%).
-        if 8 <= ch1 < 20 and vol >= 100000 and liq >= 10000:
+        # chg24>0: only pulse WITH the 24h trend, not a dead-cat bounce in a dump.
+        if 8 <= ch1 < 20 and vol >= 100000 and liq >= 10000 \
+                and float(c.get("change_24h") or 0) > 0:
             px = float(c["price"])
             if buy(st, "traction", keys["traction"], sym, px, BOOKS["traction"]["stake"],
                    f"pulse_1h{ch1:.0f}%_vol{vol/1000:.0f}k"):
@@ -524,8 +539,8 @@ def run():
         liq = float(c.get("liquidity") or 0)
         # CLANKER (-69% crash) and SANTA passed vol/liq>=10 on thin, falling
         # pools — add the same floors the other books use: liquidity >= $10k
-        # and no dead trends (24h >= -15%).
-        if liq >= 10000 and float(c.get("change_24h") or 0) >= -15 \
+        # and only UPTREND coins (chg24>0) — buy flow in strength, not mid-crash.
+        if liq >= 10000 and float(c.get("change_24h") or 0) > 0 \
                 and vol / max(liq, 1) >= 10 and vol >= 100000:
             px = float(c["price"])
             if buy(st, "cex", keys["cex"], sym, px, BOOKS["cex"]["stake"],
